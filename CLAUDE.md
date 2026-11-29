@@ -26,7 +26,7 @@
 - **상태 보고** (`visha-common:status`): 다음 두 줄을 더한다.
   - 환경: `py list`로 이 PC의 Python 설치 여부(`python`을 바로 실행하지 않음)
   - Synapse 규약: `gh api "repos/Vishamos/VishaSynapse/commits?path=docs/protocol/README.md&per_page=5"`로 명세 머리말 "참조 규약"의 커밋 뒤에 바뀐 것이 있는지
-- **기획** (`visha-common:design-work`): 노션은 `VishaSTD / VishasBody`(태그 `[Body-…]`)를 읽는다. Body와 맞물리는 `VishaSTD / VishaSynapse`의 `[Synapse-…]` 항목(시그니처, 메시지)은 비교용으로만 읽는다. 검토 때 MediaPipe 제약(GPU 없음, 앉은 자세 골반 가시성 0)과 30 FPS 예산, 방송 화면 노출을 함께 본다.
+- **기획** (`visha-common:design-work`): 노션은 `VishaSTD / VishasBody`(태그 `[vb-…]`, 2026-11-29 전에는 `[Body-…]`)를 읽는다. Body와 맞물리는 `VishaSTD / VishaSynapse`의 `[vs-…]`(전에는 `[Synapse-…]`) 항목(시그니처, 메시지)은 비교용으로만 읽는다. 검토 때 MediaPipe 제약(GPU 없음, 앉은 자세 골반 가시성 0)과 프레임 예산(60 FPS, 16.7ms), 방송 화면 노출을 함께 본다.
 
 ## 지도
 | 위치 | 내용 |

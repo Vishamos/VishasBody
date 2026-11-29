@@ -1,42 +1,37 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-29 22:30)
+## 현재 진행 (갱신: 2026-11-29 23:40)
 - 진행 중: 없음
-- 마지막 완료: Track-13 카메라 읽기 스레드 분리 → 평균 59.7 FPS (요약 로그 `logs/tracker_summary.log` 최근 20건, Esc 종료)
+- 마지막 완료: Spec-5 노션 대조 반영, Spec-4 Synapse 규약 대조(참조 `c424b9e`), Spec-6 컨트롤러 연동 기획 → 명세 01 §3.6·3.7, §6
 - 대기:
   - (사용자, Vishamos) Vishamos-#4 전에 인스펙터 `beta` 0 → 10으로 둔함 비교 가능
   - (사용자) Track-3 확인: 트래커 창이 시작할 때 맨 앞에 오고, 다른 창을 누르면 그 뒤로 가는지
   - (사용자) 서버를 껐다 켰을 때 `[송신] VishaSynapse 등록 완료`가 다시 나오는지
   - (사용자, 이전 실행 PC = 방송 PC) `.temp/live_bench_hand.py` 삭제: Track-8 작업 중 카메라 영상 미리보기 창을 띄운 측정 스크립트(안전 규칙 1 위반). git 제외라 그 PC에만 있음
-  - (사용자) 노션 정리 (`docs/work/plan_review.md` "노션에 적을 것")
-- 다음 (새 세션):
-  1. Spec-5 노션 대조 반영 (2026-11-29 노션 확인 결과)
-  2. Spec-4 + 공통 연결 규약 차이
-  3. Track-14 → Track-15 → Track-1(60 FPS로 측정)
+  - (사용자) 노션 정리 (`docs/work/plan_review.md` "노션에 적을 것" 4건)
+- 다음:
+  1. Send-5 + Send-6 + Send-7 (모두 `synapse_sender.py`, 한 묶음으로 developer에게) → Track-18 → Doc-4
+  2. Track-14 → Track-15 → Track-1(60 FPS로 측정)
 
 ## 운영 방식
 - 형식과 규칙은 `visha-common:design-work` 5절. 끝난 항목은 명세 "구현 현황"에 반영하고 지운다. 명세 밖 항목은 커밋 메시지(작업 번호 포함)로만 남는다.
 - 근거 기획이 없으면 `기획: 없음(AI 발견)` 또는 `기획: 없음(사용자 요청)`.
-- 영역: Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경). 다음 번호: Doc-4, Spec-6, Send-5, Track-18, Env-4.
+- 영역: Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경). 다음 번호: Doc-5, Spec-7, Send-8, Track-19, Env-4.
 
 ## Doc. 문서
+- [ ] Doc-4 [P1] `docs/protocol/README.md`에 컨트롤러(41)용 절 추가: Body가 받는 `config.get`·`config.set` 키·범위·기본값, 카메라 값은 다시 켜야 적용, `tracking_enabled`, 보내는 `log` 등급. 명세 01 §6을 받는 쪽(컨트롤러) 시점으로 정리 — 기획: `[vb-Client]` / 명세: 01 §6
 - [ ] Doc-3 [P2] `simple-test` 스킬의 스모크 가짜 함수 목록에 `cv2.setWindowProperty` 추가(Track-3 뒤로 빠지면 스모크가 `NULL window`로 실패, 2026-11-29 발견) — 기획: 없음(AI 발견)
 
 ## Spec. 명세
-- [ ] Spec-5 [P1] 노션 대조 반영 (노션 2026-11-29 21:53 판). 노션이 단순해져 태그가 `[Body-…]` → `[vb-…]`로 바뀌고 패킷 세부는 "프로토콜 문서로"로 넘겨짐
-  - plan_review "노션에 적을 것" 1∼6은 패킷·받는 쪽 규칙이라 이제 기준이 저장소 → 지우고 "`[vb-Tech]`가 'CPU만 사용'으로 남음 → ONNX GPU 기본·RTX 4070으로 갱신" 1건만 남김. "결정됨"의 "노션 미반영" 표시도 정리
-  - 명세 01의 `[Body-…]` 태그 25곳을 새 태그(`vb-Tech`, `vb-Track`, `vb-debug`, `vb-Client`, `vb-Log`)로 바꾸고, 노션에서 사라진 태그(`Body-Packet-*` 등)는 "프로토콜 문서로 넘김"으로 표시. CLAUDE.md "기획" 줄의 `[Body-…]` 표기도 갱신
-  - `[vb-Track]` "컨트롤러가 장치 사양을 보고 프레임 선택(최대 60?)" → plan_review 보류에 추가
-  - `[vb-Log]`(노션에 내용 없음)와 `logs/tracker_summary.log`의 관계는 사용자가 노션을 채우면 대조
-  — 기획: 노션 `VishaSTD / VishasBody` / 명세: 01 전체
-- [ ] (Spec-4에 더함) 노션 `[vs-Client-CommonConnect]`(시냅스 등록 공통 규약)와 송신 코드 차이: 재접속 3초(코드 2초), 등록 5초 이내·`client.registered` 미수신 10초 뒤 연결 단계로(코드는 접속·등록 응답 대기 3초), 관련 값은 VishasController에서 수정·git 제외 로컬 저장. 정확한 값은 VishaSynapse `docs/protocol/README.md`(11-27 `1fa8f3f` "공통 연결 동작·컨트롤러 설정")를 기준으로. 컨트롤러 연동은 새 기능이라 기획 먼저
-- [ ] Spec-4 [P1] VishaSynapse 규약 대조: 명세 01이 참조한 판(`308e7bd`, 2026-11-18) 뒤로 `docs/protocol/README.md` 커밋 3개(2dc71b7, 9104e2f, 1eefccd)가 있음. Body(시그니처 31, 등록, 크기 한도)에 영향이 있는지 보고 참조 규약 해시를 갱신 — 기획: 없음(AI 발견) / 명세: 01 머리말
-
 ## Send. 송신
 - [ ] Send-3 [P1] 새 실행 PC(RTX 4070)에서 방송 PC 서버로 LAN 송신 확인: `[송신] VishaSynapse 등록 완료`와 Vishamos 수신 — 기획: 없음(사용자 요청) / 명세: 01 §3
+- [ ] Send-5 [P1] 연결 시간 값과 주소 형식 오류 처리: 재접속 3초, 등록 대기 10초, `config.local.json` 선택 키 `reconnect_sec`·`register_timeout_sec`(없거나 잘못되면 기본값), 주소 형식 오류면 오류 한 번 출력 후 송신 스레드 종료(트래킹 계속). README 설정 항목에 두 키 추가. 확인: 가짜 서버가 등록 답을 안 줄 때 10초 뒤 재접속, 잘못된 주소에서 재시도 없음 — 기획: `[vb-Client]` / 명세: 01 §3.6, §3.7
+- [ ] Send-6 [P1] 컨트롤러 설정 받기: 등록된 연결에서 41의 `config.get`·`config.set` 받기, 키 검사, `config.local.json` 저장(다른 키 유지, 임시 파일 → 바꿔치기), 연결 시간 값 다음 재접속부터, `tracking_enabled`는 메인 루프에 전달, 처리 뒤 현재 설정 답. 확인: 가짜 서버(41 흉내)로 get 답, set 뒤 파일 내용·답, 잘못된 값 무시, `server_url` 미포함 — 기획: `[vb-Client]` / 명세: 01 §6.1∼6.5
+- [ ] Send-7 [P1] 컨트롤러 로그 보내기: 콘솔 줄을 `log`로도 보냄(등급 매김), 등록 전 최근 20건 쌓았다가 등록 시 보냄, 주소 미포함. 확인: 가짜 서버로 등록 전 로그가 등록 뒤 순서대로 오는지, 20건 초과 시 오래된 것 버림 — 기획: `[vb-Log]` / 명세: 01 §6.6
 - [ ] Send-4 [P3] `config.local.json`에 `server_url` 항목이 없으면 `KeyError`로 멈춤(`main.py`의 `config["server_url"]`). `config.get`으로 바꾸면 송신 없이 트래킹 — 기획: 없음(AI 발견) / 명세: 01 §3
 
 ## Track. 트래킹
+- [ ] Track-18 [P1] 추론 멈춤/재개(`tracking_enabled`): 멈추면 추론 안 함, 빈 패킷 초당 5번, 화면에 "추론 멈춤" 글자, 재개 시 ONNX 추적 상태 초기화, 종료 요약은 추론한 프레임만. 확인: 가짜 카메라 스모크로 멈춤 중 추론 호출 0·빈 패킷 간격 약 200ms·재개 후 정상 패킷 — 기획: VishasController `[vc-simple_module]` / 명세: 01 §6.7
 - [ ] Track-17 [P2] Logi Tune 설정(저조도 보정 끔, 노출 -6)이 Logi Tune 종료 후·USB 재연결 후에도 유지되는지 확인해 README에 적음 — 기획: 없음(사용자 요청)
 - [ ] Track-14 [P1] 60 FPS 성능 측정: 손을 계속 보인 상태와 게임을 함께 켠 상태. 게임 FPS가 얼마나 떨어지는지도 봄 — 기획: 없음(사용자 요청) / 명세: 01 §1.2
 - [ ] Track-15 [P1] C922 1280×720 화각 보정: `camera_fov_deg` 78(스펙 임시값)을 명세 01 §5.6 방법(줄자 직선 거리와 √(x²+y²+z²))으로 다시 맞춤 — 기획: `[Body-Packet-Root]` / 명세: 01 §5.6
