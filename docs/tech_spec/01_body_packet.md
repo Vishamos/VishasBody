@@ -1,6 +1,6 @@
 # 명세 01: Body 트래킹·송신
 
-- 상태: **확정** (2026-11-22 사용자 승인. 2026-11-23 §5 루트 위치와 패킷 버전 2 추가, 2026-11-24 1.6 ONNX GPU 백엔드 추가, 사용자 승인)
+- 상태: **확정** (2026-11-22 사용자 승인. 2026-11-23 §5 루트 위치와 패킷 버전 2 추가, 2026-11-24 1.6 ONNX GPU 백엔드 추가, 2026-11-29 1.2 목표 60 FPS로 변경, 사용자 승인)
 - 범위: 다루는 것: 트래킹(몸·손), 트래커 화면, VishaSynapse 접속·등록·송신, Body 패킷, 루트 위치. 다루지 않는 것: 받는 쪽(Vishamos·Unity) 처리, 서버 구현
 - 근거 노션: `VishaSTD / VishasBody` (2026-11-22 01:54 판)
 - 참조 규약: `Vishamos/VishaSynapse:docs/protocol/README.md @308e7bd` (접속·등록·메시지 헤더. 뒤의 변경 대조는 worklist Spec-4)
@@ -19,7 +19,7 @@
 | 번호 | 내용 | 구분 | 근거 |
 |---|---|---|---|
 | 1.1 | Pose Landmarker(full) 33점 + Hand Landmarker 21점 × 2손, CPU(GPU 선택은 1.6), 두 추론을 병렬 실행. **프레임은 Pose만 기다리고 Hand는 기다리지 않는다**: 손 추론이 끝나 있으면 결과를 받고 그 프레임으로 다시 시작, 아니면 직전 손 결과를 패킷에 넣는다. 좌우 판정은 손 추론에 넘긴 프레임의 포즈로 한다 | 확정(대화, 2026-11-22) | `[Body-Tech]`, `[Body-Track-Body]`, `[Body-Track-Hand]`, `[Body-Track-Perf]`. 손이 보이면 손 추론(약 30ms)이 프레임을 붙잡아 25 FPS로 떨어짐(이슈 #1 측정). 손가락 모양·회전만 1∼2프레임 늦고, 손 위치는 몸 손목에 붙이므로 어긋나지 않음 |
-| 1.2 | 30 FPS 유지. 프레임마다 추가하는 작업은 비용을 먼저 추정 | 확정 | `[Body-Track-Perf]` |
+| 1.2 | 60 FPS 유지(ONNX GPU + 60 FPS 카메라). MediaPipe CPU 백엔드나 30 FPS 카메라는 30 FPS. 카메라 API(`dshow`/`msmf`)와 요청 FPS는 PC별 설정(`config.local.json`). 프레임마다 추가하는 작업은 비용을 먼저 추정 | 확정(대화, 2026-11-29. 이전 30 FPS) | `[Body-Track-Perf]`. 30 FPS로는 트래킹이 둔하게 느껴짐(사용자). 실행 PC를 RTX 4070으로 옮기고 Logitech C922(720p 60 FPS)를 씀. C922는 DirectShow에서 MJPG 요청이 무시되어 1280×720이 10 FPS, MSMF로 59.5 FPS |
 | 1.3 | 왼손/오른손은 사람 기준. 포즈 손목과의 거리로 판정, 포즈가 없으면 모델 라벨 | 확정 | `[Body-Track-Hand]` |
 | 1.4 | 손바닥 축: 손가락 방향 = 손목 → 중지 뿌리, 손바닥 방향 = 손바닥 면 수직(손바닥이 향하는 쪽) | 확정 | `[Body-Track-Hand]` |
 | 1.5 | 스무딩 여부와 위치. 정지 떨림 측정(5초 × 자세 2∼3개) 후 결정 | 보류 | `[Body-Track-Smooth]` |
@@ -78,7 +78,8 @@
 |---|---|---|
 | 1.1∼1.4, 2.1∼2.3 | 완료 (이 명세 이전 구현) | `fd910f3` |
 | 1.1 손 비동기 | 완료 (`main.py`). 손 추론을 50ms로 늦춘 가짜 카메라 스모크에서 프레임 간격이 손을 기다리지 않음 확인. 송출 PC + Unity 실행 중 FPS 29.9∼31.0, 손 있을 때 pose 25∼26 / hand 27∼28 / infer 25∼27 / draw 3.7ms (2026-11-22). 카메라 버퍼 1장 설정(`CAP_PROP_BUFFERSIZE`)은 이 웹캠에서 무시되어 제거 | `18527d5` |
-| 1.5 | 보류 (Track-1 측정 대기) | |
+| 1.2 (60 FPS) | 완료 (`main.py`). `camera_api`·`camera_fps` 설정, `[카메라] 실제` 줄 출력. 실행 중 Windows 타이머 해상도 1ms(`waitKey(1)`이 최대 16ms 기다리던 것 해결, 검은 화면 측정 5.6∼14.6 → 1.6∼1.9ms). 가짜 카메라 스모크로 타이머 설정·해제 확인. 실행 PC 실측(RTX 4070, C922 1280×720 msmf, 2026-11-29): 평균 53.3 FPS, pose 5.4 / hand 5.7 / infer 5.6 / draw 3.6ms. 60 미달은 카메라 쪽(Track-13) | `62ae392`, 이 커밋 |
+| 1.5 | 보류 (Track-1 측정 대기). 받는 쪽 Unity가 beta 0인 OneEuro를 한 번 더 걸어 약 160ms 지연(계산값) → 끄기 제안 Vishamos-#4 | |
 | 2.4 | 완료 (`renderer.py`). 첫 `imshow` 뒤 `WND_PROP_TOPMOST`를 켰다 바로 끔. 가짜 창 스모크로 한 번만 호출됨 확인, 실제로 맨 앞에 오는지는 실행 PC 확인 필요 | `[Track-3]` 커밋 |
 | 1.6 | 완료 (`onnx_trackers.py`, `main.py`, `BodyTrackerCPU.bat`, `tools/convert_onnx.py`, `test/test_onnx_geometry.py`). 실행 PC 실측: 같은 프레임에서 MediaPipe와 화면 좌표 차이 포즈 4∼7px·손 3∼5px, 실행 FPS 28.5(pose 13.7 / hand 17.1ms). DirectML은 두 스레드 동시 실행이 안 되어 GPU 실행만 잠금으로 직렬화. 방송 중(OBS + Vishamos, 1024×576, 송신 중) 손 보일 때 30.0 FPS, pose 14.8 / hand 22.3 / infer 15.0ms, OBS 손실 프레임 0·렌더링 60/60 FPS, 트래커 GPU 몫 약 25∼30%p(추정). 기본값 GPU 전환은 Track-12. 기록: `docs/work/onnx_gpu_backend.md` | `6450f73`, `36ef7fe`, `[Track-12]` 커밋 |
 | 3.1∼3.4 | 완료 (`synapse_sender.py`, `main.py`). 가짜 서버로 등록·송신·재접속 확인, 실제 서버 등록·송신 확인(2026-11-22) | `d5a9c0c` |

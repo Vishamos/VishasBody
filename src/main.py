@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import json
 import sys
 import time
@@ -111,6 +112,9 @@ def main():
     hand_pose_pts = None    # 손 추론에 넘긴 프레임의 포즈 (좌우 판정용)
     hands = []              # 최신 완료 손 결과
 
+    # Windows 기본 타이머 간격(약 15.6ms) 때문에 cv2.waitKey(1)이 최대 16ms를 기다려 60 FPS 예산을 잡아먹는다.
+    # 실행 중에만 1ms로 낮춘다 (검은 화면 측정: waitKey 5.6∼14.6 -> 1.6∼1.9ms, 2026-11-29)
+    timer_1ms = sys.platform == "win32" and ctypes.windll.winmm.timeBeginPeriod(1) == 0
     try:
         with pose_tracker, hand_tracker, ThreadPoolExecutor(max_workers=2) as pool:
             while cap.isOpened():
@@ -166,6 +170,8 @@ def main():
                 if not renderer.handle_key(key):
                     break
     finally:
+        if timer_1ms:
+            ctypes.windll.winmm.timeEndPeriod(1)
         cap.release()
         cv2.destroyAllWindows()
         if sender:

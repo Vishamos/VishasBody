@@ -1,6 +1,8 @@
 {
     "server_url": "ws://<서버 PC의 LAN IP>:4000",
-    "camera_fov_deg": 72,
-    "camera_width": 960,
-    "camera_height": 540
+    "camera_api": "msmf",
+    "camera_fps": 60,
+    "camera_fov_deg": 78,
+    "camera_width": 1280,
+    "camera_height": 720
 }
