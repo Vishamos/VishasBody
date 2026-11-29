@@ -1,26 +1,28 @@
-"""VishaSynapse WebSocket 송신. 기준: 명세 01 §3, VishaSynapse docs/protocol/README.md §3·§4·§7.
+"""VishaSynapse WebSocket 송신. 기준: 명세 01 §3·§6, VishaSynapse docs/protocol/README.md §3·§3a·§4·§5b·§7.
 
-메인 루프는 send()로 최신 패킷만 넘기고, 접속·등록·송신·재접속은 송신 스레드가 한다.
+메인 루프는 send()로 최신 패킷만 넘기고, 접속·등록·송신·재접속, 컨트롤러 메시지 받기·로그 보내기는 송신 스레드가 한다.
 서버 ping에는 websockets 라이브러리가 자동으로 pong을 보낸다.
 """
 import json
 import queue
 import threading
 
-from websockets.exceptions import ConnectionClosed, WebSocketException
+from websockets.exceptions import ConnectionClosed, InvalidURI, WebSocketException
 from websockets.sync.client import connect
 
 from body_packet import SIG_BODY
+from controller import SIG_CONTROLLER, log, take_logs
 
 REGISTER_MESSAGE = json.dumps({"to": 0, "from": SIG_BODY, "type": "client.register", "data": ""})
-RETRY_SEC = 2.0          # 재접속 간격
-OPEN_TIMEOUT_SEC = 3.0   # 접속·등록 응답 대기
-POLL_SEC = 0.5           # 종료 요청 확인 간격
+OPEN_TIMEOUT_SEC = 3.0   # WebSocket 접속 대기 (§3.6, 설정으로 바꾸지 않음)
+POLL_SEC = 0.5           # 보낼 패킷이 없을 때 종료 요청·받은 메시지·로그를 확인하는 간격
 
 
 class SynapseSender:
-    def __init__(self, url):
+    def __init__(self, url, settings):
+        # settings: controller.ControllerConfig (재접속 간격·등록 대기, 컨트롤러 설정 처리)
         self._url = url
+        self._settings = settings
         self._latest = queue.Queue(maxsize=1)    # 최신 패킷 1개만 (C#의 크기 1 ConcurrentQueue)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="synapse-sender", daemon=True)
@@ -45,22 +47,30 @@ class SynapseSender:
         last_error = None
         while not self._stop.is_set():
             try:
-                # compression: float 데이터는 거의 줄지 않아 CPU만 씀. proxy: LAN 직결
-                with connect(self._url, open_timeout=OPEN_TIMEOUT_SEC, compression=None, proxy=None) as ws:
+                try:
+                    # compression: float 데이터는 거의 줄지 않아 CPU만 씀. proxy: LAN 직결
+                    ws = connect(self._url, open_timeout=OPEN_TIMEOUT_SEC, compression=None, proxy=None)
+                except (InvalidURI, ValueError):
+                    # 주소 형식 오류는 다시 시도해도 같음 (§3.7). 트래킹은 계속. 주소는 출력하지 않음
+                    log("error", "[송신] 서버 주소 형식이 잘못됨 (ws:// 또는 wss://로 시작). 송신을 멈추고 트래킹만 합니다")
+                    return
+                with ws:
                     self._register(ws)
-                    print("[송신] VishaSynapse 등록 완료")
+                    self._send_logs(ws)     # 등록 전에 쌓인 로그부터 (등록 완료 줄이 20건 자리를 차지하지 않게)
+                    log("info", "[송신] VishaSynapse 등록 완료")
                     last_error = None
                     self._send_loop(ws)
             except (OSError, WebSocketException, RegisterError) as e:
                 error = describe(e)
                 if error != last_error:     # 같은 실패를 재시도마다 반복 출력하지 않음
-                    print(f"[송신] 연결 안 됨: {error}. {RETRY_SEC:g}초마다 다시 시도")
+                    log("warn", f"[송신] 연결 안 됨: {error}. {self._settings.reconnect_sec:g}초마다 다시 시도")
                     last_error = error
-            self._stop.wait(RETRY_SEC)
+            self._stop.wait(self._settings.reconnect_sec)   # 컨트롤러가 바꾼 값은 다음 재접속부터
 
     def _register(self, ws):
-        ws.send(REGISTER_MESSAGE)
-        reply = json.loads(ws.recv(timeout=OPEN_TIMEOUT_SEC))
+        ws.send(REGISTER_MESSAGE)   # 접속 바로 뒤 (규약 한도 5초)
+        # 등록 대기를 넘기면 TimeoutError(OSError) -> 다시 접속 (§3.6)
+        reply = json.loads(ws.recv(timeout=self._settings.register_timeout_sec))
         if reply.get("type") != "client.registered":
             raise RegisterError(reply.get("data"))
         # 등록 전에 쌓인 패킷은 버린다
@@ -71,11 +81,38 @@ class SynapseSender:
 
     def _send_loop(self, ws):
         while not self._stop.is_set():
+            self._send_logs(ws)
+            self._receive(ws)
             try:
                 packet = self._latest.get(timeout=POLL_SEC)
             except queue.Empty:
                 continue
             ws.send(packet)
+        self._send_logs(ws)     # 종료 직전에 남은 로그 ([요약] 등)
+
+    def _send_logs(self, ws):
+        for entry in take_logs():
+            ws.send(json.dumps({"to": SIG_CONTROLLER, "from": SIG_BODY, "type": "log", "data": entry},
+                               ensure_ascii=False))
+
+    def _receive(self, ws):
+        # 이미 와 있는 메시지만 꺼내고 기다리지 않는다. 41의 config.get·set 말고는 무시 (§6.1)
+        while True:
+            try:
+                message = ws.recv(timeout=0)
+            except TimeoutError:
+                return
+            if isinstance(message, bytes):
+                continue
+            try:
+                message = json.loads(message)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            reply = self._settings.handle(message)
+            if reply:
+                ws.send(reply)
 
 
 class RegisterError(Exception):

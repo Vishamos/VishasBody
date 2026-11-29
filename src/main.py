@@ -11,6 +11,7 @@ import mediapipe as mp
 
 from body_packet import encode_frame
 from camera_reader import CameraReader
+from controller import ControllerConfig, log
 from hand_math import analyze_hands
 from renderer import Renderer
 from root_position import DEFAULT_FOV_DEG, estimate_root, focal_px
@@ -62,9 +63,9 @@ def save_summary(run_info, summary):
         blocks = [SUMMARY_MARK + b.strip() for b in old.split(SUMMARY_MARK) if b.strip()]
         blocks.append(f"{SUMMARY_MARK}{time.strftime('%Y-%m-%d %H:%M:%S')}\n" + "\n".join(run_info) + summary)
         SUMMARY_LOG.write_text("\n\n".join(blocks[-SUMMARY_KEEP:]) + "\n", encoding="utf-8")
-        print(f"[요약] {SUMMARY_LOG.relative_to(ROOT_DIR)}에 저장 (최근 {SUMMARY_KEEP}건 유지)")
+        log("info", f"[요약] {SUMMARY_LOG.relative_to(ROOT_DIR)}에 저장 (최근 {SUMMARY_KEEP}건 유지)")
     except OSError as e:
-        print(f"[요약] 로그 저장 실패: {type(e).__name__}")
+        log("info", f"[요약] 로그 저장 실패: {type(e).__name__}")
 
 
 def main():
@@ -80,13 +81,13 @@ def main():
 
     missing = [p.name for p in (POSE_MODEL, HAND_MODEL) if not p.exists()]
     if missing:
-        print(f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. README '실행 방법'의 명령으로 내려받으세요")
+        log("error", f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. README '실행 방법'의 명령으로 내려받으세요")
         return
     if args.backend == "onnx":
         missing = [p.name for p in ONNX_MODELS.values() if not p.exists()]
         if missing:
-            print(f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. tools/convert_onnx.py로 변환하거나 "
-                  "BodyTrackerCPU.bat(--backend mediapipe)으로 실행하세요")
+            log("error", f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. tools/convert_onnx.py로 변환하거나 "
+                "BodyTrackerCPU.bat(--backend mediapipe)으로 실행하세요")
             return
         from onnx_trackers import OnnxHandTracker, OnnxPoseTracker
         pose_tracker = OnnxPoseTracker(ONNX_MODELS["pose_detector"], ONNX_MODELS["pose_landmarks_full"])
@@ -103,7 +104,7 @@ def main():
     # MSMF는 같은 요청에서 59.5 FPS (2026-11-29 실측). 항목이 없으면 예전과 같은 DirectShow
     camera_api = config.get("camera_api", "dshow")
     if camera_api not in CAMERA_APIS:
-        print(f"[카메라] camera_api '{camera_api}'는 지원하지 않습니다 ({', '.join(CAMERA_APIS)} 중 하나)")
+        log("error", f"[카메라] camera_api '{camera_api}'는 지원하지 않습니다 ({', '.join(CAMERA_APIS)} 중 하나)")
         return
     camera_fps = config.get("camera_fps", 30)
     cap = cv2.VideoCapture(args.camera, CAMERA_APIS[camera_api])
@@ -114,18 +115,19 @@ def main():
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["camera_height"])
         cap.set(cv2.CAP_PROP_FPS, camera_fps)
         run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api})")
-        print(run_info[-1])
+        log("info", run_info[-1])
     run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
                     f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
-    print(run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
+    log("info", run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
     server_url = config["server_url"] if config else None
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
     run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
     if server_url is None:
-        print("[송신] config 폴더에 config.local.json이 없어 보내지 않고 트래킹만 합니다 "
-              "(config.example.json을 복사해 server_url을 고치면 송신)")
-    sender = SynapseSender(server_url) if server_url else None
+        log("info", "[송신] config 폴더에 config.local.json이 없어 보내지 않고 트래킹만 합니다 "
+            "(config.example.json을 복사해 server_url을 고치면 송신)")
+    settings = ControllerConfig(CONFIG_FILE, config)   # 컨트롤러 설정 (명세 01 §6). tracking_enabled는 Track-18에서 씀
+    sender = SynapseSender(server_url, settings) if server_url else None
     seq = 0
     stats = TrackingStats()
     renderer = Renderer("capture", debug=args.debug)
@@ -154,7 +156,7 @@ def main():
                 height, width = frame.shape[:2]
                 if focal is None:
                     focal = focal_px(width, height, fov_deg)
-                    print(f"[루트] 해상도 {width}x{height}, 대각선 화각 {fov_deg}°")
+                    log("info", f"[루트] 해상도 {width}x{height}, 대각선 화각 {fov_deg}°")
 
                 t_prep = time.perf_counter()
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -208,11 +210,11 @@ def main():
         stats.set_camera(reader.frames, reader.read_sec_sum)
         cap.release()
         cv2.destroyAllWindows()
-        if sender:
-            sender.close()
         summary = stats.summary()
         print(summary)
         save_summary(run_info, summary)
+        if sender:
+            sender.close()      # [요약] 로그까지 보낸 뒤 닫음
 
 
 if __name__ == "__main__":
