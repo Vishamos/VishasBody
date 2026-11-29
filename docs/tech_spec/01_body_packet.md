@@ -99,8 +99,10 @@
 | 2.4 | 완료 (`renderer.py`). 첫 `imshow` 뒤 `WND_PROP_TOPMOST`를 켰다 바로 끔. 가짜 창 스모크로 한 번만 호출됨 확인, 실제로 맨 앞에 오는지는 실행 PC 확인 필요 | `[Track-3]` 커밋 |
 | 1.6 | 완료 (`onnx_trackers.py`, `main.py`, `BodyTrackerCPU.bat`, `tools/convert_onnx.py`, `test/test_onnx_geometry.py`). 실행 PC 실측: 같은 프레임에서 MediaPipe와 화면 좌표 차이 포즈 4∼7px·손 3∼5px, 실행 FPS 28.5(pose 13.7 / hand 17.1ms). DirectML은 두 스레드 동시 실행이 안 되어 GPU 실행만 잠금으로 직렬화. 방송 중(OBS + Vishamos, 1024×576, 송신 중) 손 보일 때 30.0 FPS, pose 14.8 / hand 22.3 / infer 15.0ms, OBS 손실 프레임 0·렌더링 60/60 FPS, 트래커 GPU 몫 약 25∼30%p(추정). 기본값 GPU 전환은 Track-12. 기록: `docs/work/onnx_gpu_backend.md` | `6450f73`, `36ef7fe`, `[Track-12]` 커밋 |
 | 3.1∼3.4 | 완료 (`synapse_sender.py`, `main.py`). 가짜 서버로 등록·송신·재접속 확인, 실제 서버 등록·송신 확인(2026-11-22) | `d5a9c0c` |
-| 3.6, 3.7 | 미구현 (Send-5) | |
-| 6.1∼6.7 | 미구현 (Send-6, Send-7, Track-18, Doc-4) | |
+| 3.6, 3.7 | 완료 (`synapse_sender.py`, `controller.py`, README). 가짜 서버로 등록 무응답 시 대기 + 재접속 간격(설정 1/0.5초 → 1.52초, 기본 → 13.03초), 잘못된 주소 3종(`http://`, 스킴 없음, 포트 오류)에서 재시도 없음·오류 1건·주소 미포함 확인 | `47ddd91` |
+| 6.1∼6.6 | 완료 (`controller.py`, `synapse_sender.py`, `main.py`). 가짜 서버(41 흉내)로 get 답 8키·`server_url` 미포함, set 뒤 파일(다른 키 유지·`null` 삭제·`tracking_enabled` 미저장)·답, 잘못된 값 warn·나머지 적용, 경계값, 저장 실패 error, 41 외·`error`·바이너리 무시, 등록 전 로그 25건 중 최근 20건 순서대로, main 스모크에서 `[카메라]`·`[루트]`·`[요약]` 로그 수신 확인. 실제 서버·컨트롤러 확인 전. 카메라 열기 실패는 지금 코드에 감지가 없어 로그 없음 | `47ddd91` |
+| 6.7 | 미구현 (Track-18). `tracking_enabled` 값 통로(`threading.Event`)만 있음 | |
+| 6 컨트롤러용 문서 | 미작성 (Doc-4) | |
 | 4.1∼4.10 | 완료 (`body_packet.py`, `test/test_body_packet.py`). 버전 2 변경(4.1·4.2·4.4)은 Track-5 | `125ff89`, `27c2bbb` |
 | 4.11 | 보류 | |
 | 4.12, 5.1∼5.5 | 완료 (`root_position.py`, `body_packet.py`, `main.py`, `renderer.py`, `test/test_root_position.py`). 알려진 위치로 투영한 점에서 위치 복원 확인, 가짜 카메라 스모크에서 패킷 1,092바이트·flags bit3·디버그 표시 확인. 계산 0.06ms/프레임. 2026-11-23 실측에서 팔 자세에 끌려가 계산 점을 몸통으로 줄임(Track-6). 몸통만 쓴 뒤 정지 흔들림 약 ±1.5cm | `27c2bbb`, `41efe7f` |

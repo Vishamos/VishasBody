@@ -1,22 +1,22 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-29 23:40)
+## 현재 진행 (갱신: 2026-11-30 00:20)
 - 진행 중: 없음
-- 마지막 완료: Spec-5 노션 대조 반영, Spec-4 Synapse 규약 대조(참조 `c424b9e`), Spec-6 컨트롤러 연동 기획 → 명세 01 §3.6·3.7, §6
+- 마지막 완료: Send-5∼7 연결 시간 값·주소 오류, 컨트롤러 설정 받기·로그 보내기 `47ddd91`
 - 대기:
   - (사용자, Vishamos) Vishamos-#4 전에 인스펙터 `beta` 0 → 10으로 둔함 비교 가능
+  - (사용자) 실제 서버에서: 서버를 껐다 켜면 3초 간격 재접속·`[송신] VishaSynapse 등록 완료` 다시 나옴. 컨트롤러가 생기면 `[카메라]`·`[루트]` 로그 수신, `config.get`·`config.set`, 바꾼 뒤 `config.local.json`에 `server_url`이 남는지
   - (사용자) Track-3 확인: 트래커 창이 시작할 때 맨 앞에 오고, 다른 창을 누르면 그 뒤로 가는지
-  - (사용자) 서버를 껐다 켰을 때 `[송신] VishaSynapse 등록 완료`가 다시 나오는지
   - (사용자, 이전 실행 PC = 방송 PC) `.temp/live_bench_hand.py` 삭제: Track-8 작업 중 카메라 영상 미리보기 창을 띄운 측정 스크립트(안전 규칙 1 위반). git 제외라 그 PC에만 있음
   - (사용자) 노션 정리 (`docs/work/plan_review.md` "노션에 적을 것" 4건)
 - 다음:
-  1. Send-5 + Send-6 + Send-7 (모두 `synapse_sender.py`, 한 묶음으로 developer에게) → Track-18 → Doc-4
+  1. Track-18 → Doc-4 (컨트롤러 연동 묶음 끝나면 qa)
   2. Track-14 → Track-15 → Track-1(60 FPS로 측정)
 
 ## 운영 방식
 - 형식과 규칙은 `visha-common:design-work` 5절. 끝난 항목은 명세 "구현 현황"에 반영하고 지운다. 명세 밖 항목은 커밋 메시지(작업 번호 포함)로만 남는다.
 - 근거 기획이 없으면 `기획: 없음(AI 발견)` 또는 `기획: 없음(사용자 요청)`.
-- 영역: Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경). 다음 번호: Doc-5, Spec-7, Send-8, Track-19, Env-4.
+- 영역: Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경). 다음 번호: Doc-5, Spec-7, Send-9, Track-19, Env-4.
 
 ## Doc. 문서
 - [ ] Doc-4 [P1] `docs/protocol/README.md`에 컨트롤러(41)용 절 추가: Body가 받는 `config.get`·`config.set` 키·범위·기본값, 카메라 값은 다시 켜야 적용, `tracking_enabled`, 보내는 `log` 등급. 명세 01 §6을 받는 쪽(컨트롤러) 시점으로 정리 — 기획: `[vb-Client]` / 명세: 01 §6
@@ -25,9 +25,7 @@
 ## Spec. 명세
 ## Send. 송신
 - [ ] Send-3 [P1] 새 실행 PC(RTX 4070)에서 방송 PC 서버로 LAN 송신 확인: `[송신] VishaSynapse 등록 완료`와 Vishamos 수신 — 기획: 없음(사용자 요청) / 명세: 01 §3
-- [ ] Send-5 [P1] 연결 시간 값과 주소 형식 오류 처리: 재접속 3초, 등록 대기 10초, `config.local.json` 선택 키 `reconnect_sec`·`register_timeout_sec`(없거나 잘못되면 기본값), 주소 형식 오류면 오류 한 번 출력 후 송신 스레드 종료(트래킹 계속). README 설정 항목에 두 키 추가. 확인: 가짜 서버가 등록 답을 안 줄 때 10초 뒤 재접속, 잘못된 주소에서 재시도 없음 — 기획: `[vb-Client]` / 명세: 01 §3.6, §3.7
-- [ ] Send-6 [P1] 컨트롤러 설정 받기: 등록된 연결에서 41의 `config.get`·`config.set` 받기, 키 검사, `config.local.json` 저장(다른 키 유지, 임시 파일 → 바꿔치기), 연결 시간 값 다음 재접속부터, `tracking_enabled`는 메인 루프에 전달, 처리 뒤 현재 설정 답. 확인: 가짜 서버(41 흉내)로 get 답, set 뒤 파일 내용·답, 잘못된 값 무시, `server_url` 미포함 — 기획: `[vb-Client]` / 명세: 01 §6.1∼6.5
-- [ ] Send-7 [P1] 컨트롤러 로그 보내기: 콘솔 줄을 `log`로도 보냄(등급 매김), 등록 전 최근 20건 쌓았다가 등록 시 보냄, 주소 미포함. 확인: 가짜 서버로 등록 전 로그가 등록 뒤 순서대로 오는지, 20건 초과 시 오래된 것 버림 — 기획: `[vb-Log]` / 명세: 01 §6.6
+- [ ] Send-8 [P3] `_register`가 받은 답이 JSON이 아니거나 객체가 아니면 `ValueError`·`AttributeError`가 잡히지 않아 송신 스레드가 끝남(기존 코드, 2026-11-29 developer 발견). 등록 실패로 보고 재접속하게 함 — 기획: 없음(AI 발견) / 명세: 01 §3.6
 - [ ] Send-4 [P3] `config.local.json`에 `server_url` 항목이 없으면 `KeyError`로 멈춤(`main.py`의 `config["server_url"]`). `config.get`으로 바꾸면 송신 없이 트래킹 — 기획: 없음(AI 발견) / 명세: 01 §3
 
 ## Track. 트래킹
