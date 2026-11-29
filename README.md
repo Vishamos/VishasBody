@@ -25,7 +25,7 @@
 
 | 항목 | 상태 |
 |---|---|
-| 트래킹 (몸 + 손) | ✅ 동작, 60 FPS 카메라로 평균 53 FPS(목표 60). 추론은 ONNX(GPU, 기본) 또는 MediaPipe(CPU, 약 30 FPS) |
+| 트래킹 (몸 + 손) | ✅ 동작, 60 FPS 카메라로 평균 59.6∼59.7 FPS. 추론은 ONNX(GPU, 기본) 또는 MediaPipe(CPU, 약 30 FPS) |
 | 루트 위치 (카메라 기준 골반 위치) | ✅ 동작, 실행 PC 보정 완료 (화각 60°) |
 | 송신 | ✅ 실제 서버 등록·송신 확인 (2026-11-22). 패킷 버전 2, 1,092바이트 |
 | 프로토콜 | ✅ 확정: `docs/protocol/README.md`(받는 쪽용), `docs/tech_spec/01_body_packet.md`(근거·구현 현황) |
@@ -67,7 +67,7 @@
 |---|---|
 | `d` / DEBUG 버튼 | 디버그 화면 ON/OFF |
 | `m` / MIRROR 버튼 | 좌우 반전 (화면 표시에만 적용, 전송 좌표는 그대로) |
-| `q` / QUIT 버튼 / 창 닫기(X) | 종료 → 터미널에 트래킹 요약 출력 |
+| `q` / `Esc` / QUIT 버튼 / 창 닫기(X) | 종료 → 터미널에 트래킹 요약 출력, `logs/tracker_summary.log`(git 제외)에 실행 조건과 함께 덧붙임(최근 20건 유지) |
 
 - **카메라 영상은 어느 모드에서도 표시하지 않음** (방송 송출 방지, 의도된 설계)
 
@@ -87,7 +87,8 @@
 | `src/root_position.py` | 루트 위치(카메라 기준 골반 위치) 계산 (명세 01 §5) |
 | `src/body_packet.py` | 한 프레임을 1,092바이트 패킷으로 (Unity 좌표 변환, 손바닥 쿼터니언) |
 | `src/synapse_sender.py` | `SynapseSender` (송신 스레드: 접속 → 등록 → 최신 패킷 송신, 끊기면 재접속) |
-| `src/stats.py` | `TrackingStats` (FPS, 가시성, 이동량, 단계별 처리 시간, 종료 요약) |
+| `src/camera_reader.py` | `CameraReader`: 카메라 읽기(MJPG 해제 포함)를 별도 스레드로 돌려 처리와 겹침. 최신 프레임만 보관 |
+| `src/stats.py` | `TrackingStats` (FPS, 가시성, 이동량, 단계별 처리 시간, 느린·건너뛴 프레임, 종료 요약) |
 | `src/renderer.py` | `Renderer` (색 정의, 디버그/간단 화면, 버튼·키 입력) |
 | `src/legacy/pose_test.py` | 분리 전 단일 파일 버전. **비교용으로만 보관**, 더 이상 수정 안 함 |
 | `tools/convert_onnx.py` | `.task` → `models/*.onnx` 변환 (별도 TensorFlow 환경) |
@@ -110,6 +111,7 @@
 | **기본은 GPU(ONNX 백엔드), CPU(MediaPipe)는 선택** | Windows용 MediaPipe는 GPU가 빌드에서 빠져 있음 (`GPU processing is disabled in build flags`). 모델을 ONNX로 바꿔 DirectML로 돌리면 포즈 23 → 10ms, 손 28∼31 → 13∼14ms. 방송 중(OBS + Vishamos)에도 30 FPS, OBS 손실 프레임 0 확인 후 기본값으로 정함(2026-11-24) |
 | **목표: 60 FPS 유지** (2026-11-29, 이전 30) | 30 FPS로는 트래킹이 둔하게 느껴져 60 FPS 카메라(C922)와 RTX 4070 PC로 옮김. 프레임 예산 약 16.7ms. 새 기능은 이 안에 들어가는지 먼저 확인. MediaPipe(CPU)는 30 FPS 기준 |
 | **실행 중 Windows 타이머 해상도 1ms** | 기본 간격(약 15.6ms) 때문에 `cv2.waitKey(1)`이 최대 16ms를 기다려 draw가 10ms까지 늘고 45 FPS로 떨어짐. 1ms로 낮춰 draw 3.6ms, 53 FPS(2026-11-29) |
+| **카메라 읽기는 별도 스레드** (`camera_reader.py`) | 1280×720에서는 `cap.read()` 안의 MJPG 해제와 추론·그리기가 차례로 이어져 합이 예산을 넘음(frame 21.9ms, 46 FPS, 디버그 화면에서 더 떨어짐). 겹쳐 돌리니 59.7 FPS, 건너뛴 프레임 0.7%(2026-11-29). Logi Tune 노출 조정은 주원인이 아니었음 |
 | 몸통은 **어깨선 위주**로 계산하는 게 적합 (받는 쪽 참고) | 앉은 자세에서 골반 가시성 **0.00** (책상에 가려 MediaPipe가 추측한 값) |
 | 트래커는 **트래킹 + 연결·송신만** 담당 | 역할 분리. 송신 방식은 송신 계층에서만 바꿈 |
 | **자체 바이너리 프로토콜** (타 프로그램 호환 고려 안 함) | 내 프로그램끼리만 통신. 가볍고 정확하게. VMC/OSC 같은 표준은 쓰지 않음 |
@@ -122,7 +124,8 @@
 | ONNX (GPU) | 28.5 | pose 13.7 / hand 17.1 / infer 13.9 / draw 3.9ms | 2026-11-24, 640×480, GPU가 한가할 때(평균 FPS 계산 수정 전 값) |
 | ONNX (GPU), 1024×576 | 29.4 | pose 14.3 / hand 18.5 / infer 14.5 / draw 3.5ms | 2026-11-24. 손을 쓰는 실행에서 손 검출 74∼80%(640×480과 비슷) |
 | ONNX (GPU), 1024×576, **방송 중** | 30.0 | pose 14.8 / hand 22.3 / infer 15.0 / draw 2.8ms | 2026-11-24, OBS + Vishamos + 송신. OBS 손실 프레임 0, 렌더링 60/60 FPS |
-| ONNX (GPU), **RTX 4070 + C922 1280×720 60 FPS** | 53.3 | pose 5.4 / hand 5.7 / infer 5.6 / draw 3.6ms | 2026-11-29, 새 실행 PC, 92초, 손 검출 66%(키보드·마우스 조작 섞임). 처리 합계 약 9ms라 60 FPS 미달은 카메라 쪽(자동 노출 추정, Track-13) |
+| ONNX (GPU), **RTX 4070 + C922 1280×720 60 FPS** | 53.3 | pose 5.4 / hand 5.7 / infer 5.6 / draw 3.6ms | 2026-11-29, 새 실행 PC, 92초, 손 검출 66%(키보드·마우스 조작 섞임). 카메라 읽기와 처리가 차례로 이어져 60 미달 |
+| ONNX (GPU), RTX 4070 + C922, **카메라 스레드 분리** | 59.7 (디버그 화면 59.6) | read(대기) 6.9 / prep 1.4 / pose 5.3 / hand 5.9 / infer 5.5 / draw 3.0 / frame 17.1ms | 2026-11-29. 카메라 스레드 60.2 FPS, 건너뛴 프레임 9/1,472. Logi Tune 저조도 보정 끔, 노출 -6. 느린 프레임(25ms 초과) 약 10%는 카메라 전달 간격 흔들림으로 추정 |
 
 - 가시성(앉은 자세): 어깨 1.00 / 팔꿈치·손목 0.4∼0.9(팔을 내리면 화면 밖이라 낮음) / 골반 0.00
 - 정지 떨림(월드 좌표, 스무딩 없는 모델 출력 기준 비교): MediaPipe 18.0, ONNX 8.7mm/프레임. 자세한 내용은 `docs/work/onnx_gpu_backend.md` 5번

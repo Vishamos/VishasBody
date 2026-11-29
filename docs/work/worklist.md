@@ -2,20 +2,19 @@
 
 ## 현재 진행 (갱신: 2026-11-29)
 - 진행 중: 없음
-- 마지막 완료: 60 FPS 전환 (실행 PC를 RTX 4070 + C922로 옮김, `62ae392` 카메라 설정, 타이머 1ms 수정. 평균 53.3 FPS)
+- 마지막 완료: Track-13 카메라 읽기 스레드 분리 → 평균 59.7 FPS (요약 로그 `logs/tracker_summary.log` 최근 20건, Esc 종료)
 - 대기:
-  - (사용자) Track-13: Logi Tune에서 Auto Exposure도 끄고 다시 측정
   - (사용자, Vishamos) Vishamos-#4 전에 인스펙터 `beta` 0 → 10으로 둔함 비교 가능
   - (사용자) Track-3 확인: 트래커 창이 시작할 때 맨 앞에 오고, 다른 창을 누르면 그 뒤로 가는지
   - (사용자) 서버를 껐다 켰을 때 `[송신] VishaSynapse 등록 완료`가 다시 나오는지
   - (사용자, 이전 실행 PC = 방송 PC) `.temp/live_bench_hand.py` 삭제: Track-8 작업 중 카메라 영상 미리보기 창을 띄운 측정 스크립트(안전 규칙 1 위반). git 제외라 그 PC에만 있음
   - (사용자) 노션 정리 (`docs/work/plan_review.md` "노션에 적을 것")
-- 다음: Track-13 → Track-14 → Track-15 → Track-1(60 FPS로 측정) → Spec-4
+- 다음: Track-14 → Track-15 → Track-1(60 FPS로 측정) → Spec-4
 
 ## 운영 방식
 - 형식과 규칙은 `visha-common:design-work` 5절. 끝난 항목은 명세 "구현 현황"에 반영하고 지운다. 명세 밖 항목은 커밋 메시지(작업 번호 포함)로만 남는다.
 - 근거 기획이 없으면 `기획: 없음(AI 발견)` 또는 `기획: 없음(사용자 요청)`.
-- 영역: Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경). 다음 번호: Doc-4, Spec-5, Send-5, Track-17, Env-4.
+- 영역: Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경). 다음 번호: Doc-4, Spec-5, Send-5, Track-18, Env-4.
 
 ## Doc. 문서
 - [ ] Doc-3 [P2] `simple-test` 스킬의 스모크 가짜 함수 목록에 `cv2.setWindowProperty` 추가(Track-3 뒤로 빠지면 스모크가 `NULL window`로 실패, 2026-11-29 발견) — 기획: 없음(AI 발견)
@@ -28,7 +27,7 @@
 - [ ] Send-4 [P3] `config.local.json`에 `server_url` 항목이 없으면 `KeyError`로 멈춤(`main.py`의 `config["server_url"]`). `config.get`으로 바꾸면 송신 없이 트래킹 — 기획: 없음(AI 발견) / 명세: 01 §3
 
 ## Track. 트래킹
-- [ ] Track-13 [P1] 60 FPS 미달(평균 53.3, 처리 합계 약 9ms) 원인 확정: Logi Tune에서 LOW LIGHT COMPENSATION에 더해 Auto Exposure도 끄고 수동 노출로 재측정, 59 이상이면 노출이 원인. 설정이 유지되는지(Logi Tune 종료 후, USB 재연결 후)도 확인해 README에 적음 — 기획: 없음(사용자 요청) / 명세: 01 §1.2
+- [ ] Track-17 [P2] Logi Tune 설정(저조도 보정 끔, 노출 -6)이 Logi Tune 종료 후·USB 재연결 후에도 유지되는지 확인해 README에 적음 — 기획: 없음(사용자 요청)
 - [ ] Track-14 [P1] 60 FPS 성능 측정: 손을 계속 보인 상태와 게임을 함께 켠 상태. 게임 FPS가 얼마나 떨어지는지도 봄 — 기획: 없음(사용자 요청) / 명세: 01 §1.2
 - [ ] Track-15 [P1] C922 1280×720 화각 보정: `camera_fov_deg` 78(스펙 임시값)을 명세 01 §5.6 방법(줄자 직선 거리와 √(x²+y²+z²))으로 다시 맞춤 — 기획: `[Body-Packet-Root]` / 명세: 01 §5.6
 - [ ] Track-16 [P2] 추가 측정: 거리별 검출률(추정 몸 3∼4m, 손 1.5∼2m), 점프·스쿼트 30초씩 검출률과 추적 끊김 횟수, 누운 자세(카메라 높게, 몸 옆). 결과로 노출·OneEuro 조정 — 기획: 없음(사용자 요청)

@@ -16,6 +16,7 @@ HAND_CONNECTIONS = [(c.start, c.end) for c in vision.HandLandmarksConnections.HA
 
 # 색 (BGR): 몸통 흰색에서 시작해 말단으로 갈수록 각 부위 색이 진해짐
 WHITE = (255, 255, 255)
+ESC_KEY = 27                     # cv2.waitKey가 돌려주는 Esc 키 코드
 LEFT_COLOR = (255, 90, 30)       # 왼팔/왼손: 파랑
 RIGHT_COLOR = (40, 40, 255)      # 오른팔/오른손: 빨강
 HEAD_COLOR = (60, 230, 60)       # 머리: 초록
@@ -88,8 +89,8 @@ class Renderer:
             return False
 
     def handle_key(self, key):
-        """False를 돌려주면 종료. (q 키, QUIT 버튼, 창 닫기 버튼)"""
-        if key == ord("q") or self._quit_requested or not self._window_open():
+        """False를 돌려주면 종료. (q·Esc 키, QUIT 버튼, 창 닫기 버튼)"""
+        if key in (ord("q"), ESC_KEY) or self._quit_requested or not self._window_open():
             return False
         if key == ord("d"):
             self.state["debug"] = not self.state["debug"]

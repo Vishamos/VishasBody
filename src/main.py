@@ -10,6 +10,7 @@ import cv2
 import mediapipe as mp
 
 from body_packet import encode_frame
+from camera_reader import CameraReader
 from hand_math import analyze_hands
 from renderer import Renderer
 from root_position import DEFAULT_FOV_DEG, estimate_root, focal_px
@@ -24,6 +25,9 @@ HAND_MODEL = ROOT_DIR / "models" / "hand_landmarker.task"
 ONNX_MODELS = {name: ROOT_DIR / "models" / f"{name}.onnx"
                for name in ("pose_detector", "pose_landmarks_full", "hand_detector", "hand_landmarks")}
 CONFIG_FILE = ROOT_DIR / "config" / "config.local.json"   # PC별 서버 주소·카메라 화각 (git 제외, config.example.json 참고)
+SUMMARY_LOG = ROOT_DIR / "logs" / "tracker_summary.log"   # 종료 요약을 실행마다 덧붙임 (git 제외). 서버 주소는 쓰지 않음
+SUMMARY_KEEP = 20       # 로그에 남길 최근 실행 수 (설정끼리 비교할 만큼만)
+SUMMARY_MARK = "##### "   # 실행 하나의 시작 줄
 CAMERA_APIS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF}   # config의 camera_api 값 -> OpenCV 캡처 API
 
 
@@ -47,6 +51,20 @@ def load_config():
     if not CONFIG_FILE.exists():
         return {}
     return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+
+
+def save_summary(run_info, summary):
+    # 실행 조건(백엔드·카메라)과 종료 요약을 로그 파일 끝에 덧붙이고 최근 SUMMARY_KEEP건만 남긴다.
+    # 실패해도 트래커 종료는 막지 않음
+    try:
+        SUMMARY_LOG.parent.mkdir(exist_ok=True)
+        old = SUMMARY_LOG.read_text(encoding="utf-8") if SUMMARY_LOG.exists() else ""
+        blocks = [SUMMARY_MARK + b.strip() for b in old.split(SUMMARY_MARK) if b.strip()]
+        blocks.append(f"{SUMMARY_MARK}{time.strftime('%Y-%m-%d %H:%M:%S')}\n" + "\n".join(run_info) + summary)
+        SUMMARY_LOG.write_text("\n\n".join(blocks[-SUMMARY_KEEP:]) + "\n", encoding="utf-8")
+        print(f"[요약] {SUMMARY_LOG.relative_to(ROOT_DIR)}에 저장 (최근 {SUMMARY_KEEP}건 유지)")
+    except OSError as e:
+        print(f"[요약] 로그 저장 실패: {type(e).__name__}")
 
 
 def main():
@@ -73,11 +91,12 @@ def main():
         from onnx_trackers import OnnxHandTracker, OnnxPoseTracker
         pose_tracker = OnnxPoseTracker(ONNX_MODELS["pose_detector"], ONNX_MODELS["pose_landmarks_full"])
         hand_tracker = OnnxHandTracker(ONNX_MODELS["hand_detector"], ONNX_MODELS["hand_landmarks"])
-        print(f"[추론] ONNX Runtime: {pose_tracker.providers[0]}")
+        run_info = [f"[추론] ONNX Runtime: {pose_tracker.providers[0]}"]
     else:
         pose_tracker = PoseTracker(POSE_MODEL)
         hand_tracker = HandTracker(HAND_MODEL)
-        print("[추론] MediaPipe (CPU)")
+        run_info = ["[추론] MediaPipe (CPU)"]
+    print(run_info[0])
 
     config = load_config()
     # 카메라 API. DirectShow는 C922에서 MJPG 요청을 무시해 1280x720이 YUY2 10 FPS로 잡힌다.
@@ -94,11 +113,14 @@ def main():
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, config["camera_width"])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["camera_height"])
         cap.set(cv2.CAP_PROP_FPS, camera_fps)
-        print(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api})")
-    print(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
-          f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS (실제 FPS는 종료 요약에서 확인)")
+        run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api})")
+        print(run_info[-1])
+    run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+                    f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
+    print(run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
     server_url = config["server_url"] if config else None
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
+    run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
     if server_url is None:
         print("[송신] config 폴더에 config.local.json이 없어 보내지 않고 트래킹만 합니다 "
@@ -115,21 +137,30 @@ def main():
     # Windows 기본 타이머 간격(약 15.6ms) 때문에 cv2.waitKey(1)이 최대 16ms를 기다려 60 FPS 예산을 잡아먹는다.
     # 실행 중에만 1ms로 낮춘다 (검은 화면 측정: waitKey 5.6∼14.6 -> 1.6∼1.9ms, 2026-11-29)
     timer_1ms = sys.platform == "win32" and ctypes.windll.winmm.timeBeginPeriod(1) == 0
+    reader = CameraReader(cap).start()   # 카메라 읽기(MJPG 해제 포함)는 별도 스레드
+    cam_seq = 0                          # 마지막으로 처리한 카메라 프레임 번호
     try:
         with pose_tracker, hand_tracker, ThreadPoolExecutor(max_workers=2) as pool:
-            while cap.isOpened():
-                ok, frame = cap.read()
-                if not ok:
+            while True:
+                t_loop = time.perf_counter()
+                got = reader.next_frame(cam_seq)
+                if got is None:
                     break
+                new_seq, frame, frame_time = got
                 stats.begin_frame()
+                stats.add_time("read", time.perf_counter() - t_loop)   # 새 카메라 프레임을 기다린 시간
+                stats.skipped_frames += new_seq - cam_seq - 1          # 처리가 늦어 덮어써진 카메라 프레임
+                cam_seq = new_seq
                 height, width = frame.shape[:2]
                 if focal is None:
                     focal = focal_px(width, height, fov_deg)
                     print(f"[루트] 해상도 {width}x{height}, 대각선 화각 {fov_deg}°")
 
+                t_prep = time.perf_counter()
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-                timestamp_ms = int((time.time() - start) * 1000)
+                stats.add_time("prep", time.perf_counter() - t_prep)
+                timestamp_ms = int((frame_time - start) * 1000)   # 프레임을 읽은 시각 (명세 01 §4, 카메라 스레드가 기록)
 
                 # 추론: Pose는 매 프레임 기다리고, Hand는 기다리지 않음 (명세 01 §1.1)
                 # 손 추론이 끝나 있으면 결과를 받고 이 프레임으로 다시 시작, 아니면 직전 손 결과를 그대로 씀
@@ -167,16 +198,21 @@ def main():
                 renderer.render(frame.shape, pose_result, hands, stats, root)
                 key = cv2.waitKey(1) & 0xFF
                 stats.add_time("draw", time.perf_counter() - t3)
+                stats.add_time("frame", time.perf_counter() - t_loop)
                 if not renderer.handle_key(key):
                     break
     finally:
         if timer_1ms:
             ctypes.windll.winmm.timeEndPeriod(1)
+        reader.stop()
+        stats.set_camera(reader.frames, reader.read_sec_sum)
         cap.release()
         cv2.destroyAllWindows()
         if sender:
             sender.close()
-        print(stats.summary())
+        summary = stats.summary()
+        print(summary)
+        save_summary(run_info, summary)
 
 
 if __name__ == "__main__":

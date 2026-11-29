@@ -7,7 +7,10 @@ JOINT_NAMES = {11: "L shoulder", 12: "R shoulder", 13: "L elbow",
 PANEL_JOINTS = (11, 12, 13, 14, 15, 16, 23, 24)   # 가시성을 기록할 점
 WRISTS = (15, 16)
 # 단계별 처리 시간 (ms). hand는 pose와 동시에 돌지만 프레임이 기다리지 않음. infer는 프레임이 추론을 기다린 실제 시간
-TIMING_KEYS = ("pose", "hand", "infer", "draw")
+# read는 카메라 스레드의 새 프레임을 기다린 시간(해제는 카메라 스레드 쪽, 요약의 cap.read 평균), prep은 색 변환·이미지 객체 생성, frame은 read부터 draw까지 한 바퀴 전체
+# (frame - read - prep - infer - draw = 송신 패킷 생성·통계 등 나머지)
+TIMING_KEYS = ("read", "prep", "pose", "hand", "infer", "draw", "frame")
+SLOW_FRAME_MS = 25.0   # 60 FPS 한 프레임(16.7ms)의 1.5배. 이보다 긴 바퀴를 순간 끊김으로 셈
 
 
 def _ema(old, new, a=0.1):
@@ -30,6 +33,11 @@ class TrackingStats:
         self.hand_found = {True: 0, False: 0}      # 손 검출된 프레임 수 (True=왼손)
         self.time_sum = {k: 0.0 for k in TIMING_KEYS}
         self.time_ema = {k: 0.0 for k in TIMING_KEYS}
+        self.slow_frames = 0        # frame 시간이 SLOW_FRAME_MS를 넘은 바퀴 수
+        self.max_frame_ms = 0.0
+        self.skipped_frames = 0     # 처리가 늦어 메인 루프가 못 받은 카메라 프레임 수
+        self.camera_frames = 0      # 카메라 스레드가 읽은 프레임 수
+        self.camera_read_ms = 0.0   # 카메라 스레드의 cap.read() 평균 (MJPG 해제 포함)
         self._prev_t = time.time()
         self._prev_wl = None
         self.first_t = self.last_t = None   # 첫·마지막 프레임 시각 (평균 FPS용)
@@ -49,6 +57,15 @@ class TrackingStats:
         ms = seconds * 1000
         self.time_sum[key] += ms
         self.time_ema[key] = _ema(self.time_ema[key], ms)
+        if key == "frame" and self.frames > 1:   # 첫 바퀴는 카메라 시작·GPU 예열이 섞여 제외
+            self.max_frame_ms = max(self.max_frame_ms, ms)
+            if ms > SLOW_FRAME_MS:
+                self.slow_frames += 1
+
+    def set_camera(self, frames, read_sec_sum):
+        # 종료 때 카메라 스레드 기록을 받음 (스레드가 멈춘 뒤라 잠금 불필요)
+        self.camera_frames = frames
+        self.camera_read_ms = read_sec_sum * 1000 / frames if frames else 0.0
 
     def update(self, pose_result, hands):
         for hand in hands:
@@ -87,6 +104,12 @@ class TrackingStats:
                          f"오른손 {self.hand_found[False] / self.frames * 100:.1f}%")
             lines.append("평균 처리 시간  " + ", ".join(
                 f"{k} {self.time_sum[k] / self.frames:.1f}ms" for k in TIMING_KEYS))
+            lines.append(f"느린 프레임 ({SLOW_FRAME_MS:.0f}ms 초과) {self.slow_frames}개 "
+                         f"({self.slow_frames / self.frames * 100:.1f}%), 가장 긴 프레임 {self.max_frame_ms:.1f}ms")
+        if self.camera_frames:
+            cam_fps = (self.camera_frames - 1) / span if span > 0 else 0.0
+            lines.append(f"카메라 스레드  읽은 프레임 {self.camera_frames} (약 {cam_fps:.1f} FPS), "
+                         f"cap.read 평균 {self.camera_read_ms:.1f}ms, 처리 못 하고 건너뛴 프레임 {self.skipped_frames}개")
         if self.detected:
             for i in PANEL_JOINTS:
                 lines.append(f"  {JOINT_NAMES[i]:<11} 평균 가시성 {self.vis_sum[i] / self.detected:.2f}")
