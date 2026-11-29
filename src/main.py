@@ -23,6 +23,16 @@ HAND_MODEL = ROOT_DIR / "models" / "hand_landmarker.task"
 ONNX_MODELS = {name: ROOT_DIR / "models" / f"{name}.onnx"
                for name in ("pose_detector", "pose_landmarks_full", "hand_detector", "hand_landmarks")}
 CONFIG_FILE = ROOT_DIR / "config" / "config.local.json"   # PC별 서버 주소·카메라 화각 (git 제외, config.example.json 참고)
+CAMERA_APIS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF}   # config의 camera_api 값 -> OpenCV 캡처 API
+
+
+def fourcc_name(cap):
+    # 드라이버가 보고한 영상 형식(YUY2, MJPG 등). MSMF처럼 읽을 수 없는 값을 주면 16진수로 표시
+    code = int(cap.get(cv2.CAP_PROP_FOURCC)) & 0xFFFFFFFF
+    chars = [(code >> (8 * i)) & 0xFF for i in range(4)]
+    if all(32 <= c < 127 for c in chars):
+        return "".join(map(chr, chars))
+    return f"0x{code:08X}"
 
 
 def timed(fn, *args):
@@ -68,15 +78,24 @@ def main():
         hand_tracker = HandTracker(HAND_MODEL)
         print("[추론] MediaPipe (CPU)")
 
-    cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
     config = load_config()
+    # 카메라 API. DirectShow는 C922에서 MJPG 요청을 무시해 1280x720이 YUY2 10 FPS로 잡힌다.
+    # MSMF는 같은 요청에서 59.5 FPS (2026-11-29 실측). 항목이 없으면 예전과 같은 DirectShow
+    camera_api = config.get("camera_api", "dshow")
+    if camera_api not in CAMERA_APIS:
+        print(f"[카메라] camera_api '{camera_api}'는 지원하지 않습니다 ({', '.join(CAMERA_APIS)} 중 하나)")
+        return
+    camera_fps = config.get("camera_fps", 30)
+    cap = cv2.VideoCapture(args.camera, CAMERA_APIS[camera_api])
     if "camera_width" in config and "camera_height" in config:
-        # 카메라에 요청할 해상도. 드라이버가 가까운 모드를 고르므로 실제 크기는 첫 프레임의 [루트] 줄에서 확인
+        # 카메라에 요청할 해상도. 드라이버가 가까운 모드를 고르므로 실제 크기는 아래 [카메라] 줄과 첫 프레임의 [루트] 줄에서 확인
         # (실행 PC RPC-20F: 960x540 요청 -> 1024x576 30 FPS, 1024x576을 그대로 요청하면 15 FPS)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, config["camera_width"])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["camera_height"])
-        cap.set(cv2.CAP_PROP_FPS, 30)
-        print(f"[카메라] 해상도 요청 {config['camera_width']}x{config['camera_height']}")
+        cap.set(cv2.CAP_PROP_FPS, camera_fps)
+        print(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api})")
+    print(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+          f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS (실제 FPS는 종료 요약에서 확인)")
     server_url = config["server_url"] if config else None
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
