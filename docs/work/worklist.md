@@ -1,10 +1,10 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-30 10:00)
-- 진행 중: 없음
+## 현재 진행 (갱신: 2026-11-30 10:30)
+- 진행 중: 컨트롤러 연동 묶음 — Track-18 (Developer)
 - 마지막 완료: Send-5∼7 `47ddd91`, worklist 새 형식 정리(#4)
 - 대기: Track-2 ← Track-1 정지 떨림 측정값(plan_review 사용자 할 일)
-- 다음: Track-18 → Doc-4 (컨트롤러 연동 묶음 끝나면 qa)
+- 다음: Doc-4 (컨트롤러 연동 묶음 끝나면 qa)
 
 ## 영역
 Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 번호: Doc-5, Spec-7, Send-9, Track-19, Env-4
@@ -18,7 +18,7 @@ Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 
 - [ ] Send-4 [P2] `server_url`이 없으면 멈추지 않고 송신 없이 트래킹 — 기획: 없음(AI 발견) / 명세: 01 §3 / 이슈: #5
 
 ## Track. 트래킹
-- [ ] Track-18 [P1] 추론 멈춤/재개(`tracking_enabled`), 멈춘 동안 빈 패킷 초당 5번 — 기획: VishasController `[vc-simple_module]` / 명세: 01 §6.7
+- [ ] Track-18 [P1] 추론 멈춤/재개(`tracking_enabled`), 멈출 때 빈 패킷 1번 — 기획: VishasController `[vc-simple_module]` / 명세: 01 §6.7
 - [ ] Track-2 [P1] 스무딩 여부와 위치 결정(One Euro, 트래커 쪽이면 1ms 미만) — 기획: `[Body-Track-Smooth]` / 명세: 01 §1.5 (보류 대기: 스무딩 여부와 위치)
 - [ ] Track-7 [P2] (재발 시) 포즈 손목과 먼 손 검출 버리기 — 기획: `[Body-Track-Hand]` / 명세: 01 §1.3 / 이슈: #9
 - [ ] Track-10 [P2] ONNX 백엔드 가정 값(OneEuro 계수, 손 영역 배율·이동)을 MediaPipe 공개 그래프 설정과 대조 — 기획: 없음(AI 발견) / 명세: 01 §1.6
