@@ -1,16 +1,15 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-30 11:00)
+## 현재 진행 (갱신: 2026-11-30 12:00)
 - 진행 중: 없음
-- 마지막 완료: Track-18 `3446df5`
+- 마지막 완료: Doc-4, Env-2 (컨트롤러 연동 묶음은 문서까지 끝)
 - 대기: Track-2 ← Track-1 정지 떨림 측정값(plan_review 사용자 할 일)
-- 다음: Doc-4 (컨트롤러 연동 묶음 끝나면 qa)
+- 다음: 컨트롤러 연동 묶음 qa, 그 뒤 Send-4·Send-8(같은 송신 계층)
 
 ## 영역
 Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 번호: Doc-5, Spec-7, Send-9, Track-19, Env-4
 
 ## Doc. 문서
-- [ ] Doc-4 [P1] `docs/protocol/README.md`에 컨트롤러(41)용 절 추가(받는 설정 키·범위·기본값, 보내는 `log` 등급) — 기획: `[vb-Client]` / 명세: 01 §6
 - [ ] Doc-3 [P2] `simple-test` 스모크 가짜 함수에 `cv2.setWindowProperty` 추가 — 기획: 없음(AI 발견) / 이슈: #10
 
 ## Send. 송신
@@ -23,7 +22,6 @@ Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 
 - [ ] Track-10 [P2] ONNX 백엔드 가정 값(OneEuro 계수, 손 영역 배율·이동)을 MediaPipe 공개 그래프 설정과 대조 — 기획: 없음(AI 발견) / 명세: 01 §1.6
 
 ## Env. 환경
-- [ ] Env-2 [P1] `requirements.txt`에서 `opencv-python` 줄 삭제(의존성 변경, 사용자 승인 필요) — 기획: 없음(AI 발견) / 이슈: #7
 - [ ] Env-3 [P2] MSMF 카메라 열기 시간을 HW 변환 끔 전후로 재고 결정 — 기획: 없음(AI 발견) / 이슈: #8
 
 ## 올린 이슈

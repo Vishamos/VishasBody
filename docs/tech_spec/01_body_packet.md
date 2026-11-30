@@ -102,7 +102,7 @@
 | 3.6, 3.7 | 완료 (`synapse_sender.py`, `controller.py`, README). 가짜 서버로 등록 무응답 시 대기 + 재접속 간격(설정 1/0.5초 → 1.52초, 기본 → 13.03초), 잘못된 주소 3종(`http://`, 스킴 없음, 포트 오류)에서 재시도 없음·오류 1건·주소 미포함 확인 | `47ddd91` |
 | 6.1∼6.6 | 완료 (`controller.py`, `synapse_sender.py`, `main.py`). 가짜 서버(41 흉내)로 get 답 8키·`server_url` 미포함, set 뒤 파일(다른 키 유지·`null` 삭제·`tracking_enabled` 미저장)·답, 잘못된 값 warn·나머지 적용, 경계값, 저장 실패 error, 41 외·`error`·바이너리 무시, 등록 전 로그 25건 중 최근 20건 순서대로, main 스모크에서 `[카메라]`·`[루트]`·`[요약]` 로그 수신 확인. 실제 서버·컨트롤러 확인 전 | `47ddd91` |
 | 6.7 | 완료 (`main.py`, `renderer.py`, `stats.py`, `onnx_trackers.py`). 가짜 카메라 스모크로 멈춤 중 추론 호출 0, 멈출 때 빈 패킷 정확히 1번(1,092바이트, flags 0), 멈춘 구간 패킷 없음, 재개 후 정상 패킷, ONNX `reset` 호출, 통계에서 멈춘 프레임 제외 확인. 실제 웹캠·컨트롤러 확인 전 | `3446df5` |
-| 6 컨트롤러용 문서 | 미작성 (Doc-4) | |
+| 6 컨트롤러용 문서 | 완료 (`docs/protocol/README.md` §6, §1 빈도·§5 추론 멈춤 빈 패킷도 반영) | Doc-4 커밋 |
 | 4.1∼4.10 | 완료 (`body_packet.py`, `test/test_body_packet.py`). 버전 2 변경(4.1·4.2·4.4)은 Track-5 | `125ff89`, `27c2bbb` |
 | 4.11 | 보류 | |
 | 4.12, 5.1∼5.5 | 완료 (`root_position.py`, `body_packet.py`, `main.py`, `renderer.py`, `test/test_root_position.py`). 알려진 위치로 투영한 점에서 위치 복원 확인, 가짜 카메라 스모크에서 패킷 1,092바이트·flags bit3·디버그 표시 확인. 계산 0.06ms/프레임. 2026-11-23 실측에서 팔 자세에 끌려가 계산 점을 몸통으로 줄임(Track-6). 몸통만 쓴 뒤 정지 흔들림 약 ±1.5cm | `27c2bbb`, `41efe7f` |
