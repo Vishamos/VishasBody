@@ -80,7 +80,7 @@
 |---|---|
 | `BodyTracker.bat` | 실행 파일. `.venv`가 있으면 그 Python, 없으면 `py -3.12`. 빠진 패키지 자동 설치. 인자는 `main.py`로 넘김 |
 | `BodyTrackerCPU.bat` | `BodyTracker.bat --backend mediapipe` |
-| `requirements.txt` | 패키지 버전 고정 (mediapipe, opencv-python, websockets, onnxruntime-directml) |
+| `requirements.txt` | 패키지 버전 고정 (mediapipe(opencv-contrib-python을 함께 설치), websockets, onnxruntime-directml) |
 | `config/` | `config.example.json`(예시), `config.local.json`(PC별 서버 주소·화각, git 제외) |
 | `models/` | MediaPipe 모델 `*.task`(4번 명령으로 내려받음), ONNX 모델 `*.onnx`(변환). 모두 git 제외 |
 | `src/main.py` | 진입점. 카메라 루프, Pose/Hand **병렬 추론**(몸은 손을 기다리지 않음), 백엔드 선택, 각 부품 연결 |
