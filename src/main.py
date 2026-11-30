@@ -126,7 +126,7 @@ def main():
     if server_url is None:
         log("info", "[송신] config 폴더에 config.local.json이 없어 보내지 않고 트래킹만 합니다 "
             "(config.example.json을 복사해 server_url을 고치면 송신)")
-    settings = ControllerConfig(CONFIG_FILE, config)   # 컨트롤러 설정 (명세 01 §6). tracking_enabled는 Track-18에서 씀
+    settings = ControllerConfig(CONFIG_FILE, config)   # 컨트롤러 설정 (명세 01 §6).
     sender = SynapseSender(server_url, settings) if server_url else None
     seq = 0
     stats = TrackingStats()
@@ -141,6 +141,7 @@ def main():
     timer_1ms = sys.platform == "win32" and ctypes.windll.winmm.timeBeginPeriod(1) == 0
     reader = CameraReader(cap).start()   # 카메라 읽기(MJPG 해제 포함)는 별도 스레드
     cam_seq = 0                          # 마지막으로 처리한 카메라 프레임 번호
+    running = True                       # False = 추론 멈춤 중 (빈 패킷은 멈추는 순간 1번만)
     try:
         with pose_tracker, hand_tracker, ThreadPoolExecutor(max_workers=2) as pool:
             while True:
@@ -149,6 +150,32 @@ def main():
                 if got is None:
                     break
                 new_seq, frame, frame_time = got
+                timestamp_ms = int((frame_time - start) * 1000)   # 프레임을 읽은 시각 (명세 01 §4, 카메라 스레드가 기록)
+
+                # 추론 멈춤 (명세 01 §6.7): 카메라는 계속 읽고 추론·통계는 건너뜀. 통계는 추론한 프레임만 셈
+                if not settings.tracking_enabled:
+                    if running:
+                        running = False
+                        if hand_job is not None:
+                            hand_job.result()       # 돌던 손 추론이 끝난 뒤에야 재개 때 상태를 비울 수 있음
+                            hand_job = None
+                        hands, hand_pose_pts = [], None
+                        stats.pause()
+                        if sender:
+                            seq += 1
+                            sender.send(encode_frame(seq, timestamp_ms, None, [], None))   # 빈 패킷 1번
+                    cam_seq = new_seq
+                    renderer.render(frame.shape, None, [], stats, None, paused=True)
+                    if not renderer.handle_key(cv2.waitKey(1) & 0xFF):
+                        break
+                    continue
+                if not running:
+                    running = True
+                    stats.resume()
+                    for tracker in (pose_tracker, hand_tracker):
+                        if hasattr(tracker, "reset"):   # ONNX만: 영역 추적·스무딩을 버리고 처음부터 검출
+                            tracker.reset()
+
                 stats.begin_frame()
                 stats.add_time("read", time.perf_counter() - t_loop)   # 새 카메라 프레임을 기다린 시간
                 stats.skipped_frames += new_seq - cam_seq - 1          # 처리가 늦어 덮어써진 카메라 프레임
@@ -162,7 +189,6 @@ def main():
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                 stats.add_time("prep", time.perf_counter() - t_prep)
-                timestamp_ms = int((frame_time - start) * 1000)   # 프레임을 읽은 시각 (명세 01 §4, 카메라 스레드가 기록)
 
                 # 추론: Pose는 매 프레임 기다리고, Hand는 기다리지 않음 (명세 01 §1.1)
                 # 손 추론이 끝나 있으면 결과를 받고 이 프레임으로 다시 시작, 아니면 직전 손 결과를 그대로 씀

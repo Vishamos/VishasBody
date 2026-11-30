@@ -281,6 +281,10 @@ class OnnxPoseTracker:
     def providers(self):
         return self.lmk.providers
 
+    def reset(self):
+        # 추론 멈춤에서 재개할 때 처음부터 검출 (명세 01 §6.7)
+        self._reset()
+
     def _reset(self):
         self.rect = None
         self.visibility = None
@@ -472,6 +476,10 @@ class OnnxHandTracker:
         handedness = [[Category(1, f[4], self.HIGH_LABEL) if f[4] > 0.5 else Category(0, 1 - f[4], self.LOW_LABEL)]
                       for f in found]
         return HandResult(landmarks, worlds, handedness)
+
+    def reset(self):
+        # 추론 멈춤에서 재개할 때 추적을 버리고 처음부터 검출 (명세 01 §6.7)
+        self.tracks = []
 
     def close(self):
         pass

@@ -100,19 +100,23 @@ class Renderer:
 
     # ---------- 그리기 ----------
 
-    def render(self, frame_shape, pose_result, hands, stats, root):
+    def render(self, frame_shape, pose_result, hands, stats, root, paused=False):
         h, w = frame_shape[:2]
         canvas = np.zeros((h, w, 3), np.uint8)   # 항상 검은 배경
 
-        self._draw_status(canvas, pose_result)
-        if self.state["debug"]:
-            if pose_result.pose_landmarks:
-                self._draw_pose(canvas, pose_result.pose_landmarks[0], w, h)
-            for hand in hands:
-                self._draw_hand(canvas, hand, w, h)
-            self._draw_panel(canvas, pose_result, hands, stats, root)
+        if paused:
+            # 추론 멈춤 (명세 01 §6.7): 간단·디버그 화면 모두 같은 글자. Hershey 글꼴은 한글을 못 그려 영문으로 표시
+            cv2.putText(canvas, "INFERENCE PAUSED", (20, 40), FONT, 1.0, (0, 200, 255), 2)
         else:
-            self._draw_compact(canvas, hands, stats)
+            self._draw_status(canvas, pose_result)
+            if self.state["debug"]:
+                if pose_result.pose_landmarks:
+                    self._draw_pose(canvas, pose_result.pose_landmarks[0], w, h)
+                for hand in hands:
+                    self._draw_hand(canvas, hand, w, h)
+                self._draw_panel(canvas, pose_result, hands, stats, root)
+            else:
+                self._draw_compact(canvas, hands, stats)
         self._draw_buttons(canvas, w)
 
         cv2.imshow(self.window, canvas)

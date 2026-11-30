@@ -39,8 +39,19 @@ class TrackingStats:
         self.camera_frames = 0      # 카메라 스레드가 읽은 프레임 수
         self.camera_read_ms = 0.0   # 카메라 스레드의 cap.read() 평균 (MJPG 해제 포함)
         self._prev_t = time.time()
+        self._pause_t = 0.0
+        self.paused_sec = 0.0       # 추론 멈춤으로 쉰 시간 합
         self._prev_wl = None
         self.first_t = self.last_t = None   # 첫·마지막 프레임 시각 (평균 FPS용)
+
+    def pause(self):
+        # 추론 멈춤 시작 (명세 01 §6.7): 멈춘 동안은 프레임으로 세지 않고 평균 FPS 구간에서도 뺌
+        self._pause_t = time.time()
+
+    def resume(self):
+        now = time.time()
+        self.paused_sec += now - self._pause_t
+        self._prev_t = now      # 멈춘 시간이 FPS 평균에 섞이지 않게
 
     def begin_frame(self):
         self.frames += 1
@@ -94,7 +105,7 @@ class TrackingStats:
     def summary(self):
         elapsed = time.time() - self.start
         # 평균 FPS는 첫 프레임~마지막 프레임 사이로 계산 (시작 준비·종료 처리 시간 제외)
-        span = (self.last_t - self.first_t) if self.frames > 1 else 0.0
+        span = (self.last_t - self.first_t - self.paused_sec) if self.frames > 1 else 0.0
         fps = (self.frames - 1) / span if span > 0 else 0.0
         lines = ["", "===== 트래킹 요약 =====",
                  f"시간 {elapsed:.1f}s (프레임 구간 {span:.1f}s), 프레임 {self.frames}, 평균 FPS {fps:.1f}"]
