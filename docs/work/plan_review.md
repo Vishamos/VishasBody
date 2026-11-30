@@ -5,7 +5,7 @@
 
 ## 사용자 할 일
 - 실제 서버에서 연결 확인(Send-3 흡수): 실행 PC → 방송 PC 서버 LAN 송신 시 `[송신] VishaSynapse 등록 완료`와 Vishamos 수신. 서버를 껐다 켜면 3초 간격 재접속·등록 완료 다시 나옴 (명세 01 §3)
-- 컨트롤러가 생기면: `[카메라]`·`[루트]` 로그 수신, `config.get`·`config.set`, 바꾼 뒤 `config.local.json`에 `server_url`이 남는지 (명세 01 §6)
+- 컨트롤러가 생기면: `[카메라]`·`[루트]` 로그 수신, `config.get`·`config.set`, 바꾼 뒤 `config.local.json`에 `server_url`이 남는지. `tracking_enabled` false/true로 `INFERENCE PAUSED` 표시, 받는 쪽 아바타가 굳지 않는지, 재개 뒤 검출 복구 (명세 01 §6)
 - Track-3 확인: 트래커 창이 시작할 때 맨 앞에 오고, 다른 창을 누르면 그 뒤로 가는지 (명세 01 §2.4)
 - 이전 실행 PC(방송 PC)의 `.temp/live_bench_hand.py` 삭제: 카메라 영상 미리보기 창을 띄우는 측정 스크립트(안전 규칙 1 위반), git 제외라 그 PC에만 있음
 - 정지 떨림 측정(Track-1 흡수, 60 FPS·C922): 손 5초 정지 × 자세 2∼3개 → 손목 이동량 3mm 이하 양호, 5mm 초과면 스무딩 필요. Track-2 보류를 푸는 값 (명세 01 §1.5)
