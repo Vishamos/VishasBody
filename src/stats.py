@@ -26,6 +26,7 @@ class TrackingStats:
         self.frames = 0
         self.detected = 0
         self.fps = 0.0
+        self._dt_ema = 0.0          # 프레임 간격(초)의 EMA
         self.vis_sum = {i: 0.0 for i in PANEL_JOINTS}
         self.move_sum = {i: 0.0 for i in WRISTS}   # 손목이 한 프레임에 움직인 거리 합 (mm)
         self.move_ema = {i: 0.0 for i in WRISTS}
@@ -63,7 +64,9 @@ class TrackingStats:
         dt = now - self._prev_t
         self._prev_t = now
         if dt > 0:
-            self.fps = _ema(self.fps, 1.0 / dt)
+            # 간격의 EMA를 먼저 구하고 역수로 표시 (명세 01 §2.5). 1/dt의 EMA는 간격이 들쭉날쭉하면 크게 나옴
+            self._dt_ema = _ema(self._dt_ema, dt)
+            self.fps = 1.0 / self._dt_ema
 
     def add_time(self, key, seconds):
         ms = seconds * 1000
