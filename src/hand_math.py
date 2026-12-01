@@ -6,6 +6,8 @@ import numpy as np
 # 핸드 랜드마크 번호 (21점)
 H_WRIST, H_INDEX_MCP, H_MIDDLE_MCP, H_PINKY_MCP = 0, 5, 9, 17
 PALM_POINTS = (0, 5, 9, 13, 17)  # 손바닥 중심 계산용: 손목 + 손가락 뿌리 4개
+MAX_WRIST_GAP = 0.5      # 손 손목-포즈 손목 화면 거리 한계 (어깨너비 배수, 명세 01 §1.7)
+MIN_WRIST_VISIBILITY = 0.3   # 포즈 손목 가시성이 이보다 낮으면 오검출로 봄
 
 
 @dataclass
@@ -72,3 +74,23 @@ def analyze_hands(hand_result, pose_pts):
         axes = palm_axes(v(H_WRIST), v(H_MIDDLE_MCP), v(H_INDEX_MCP), v(H_PINKY_MCP), is_left)
         hands.append(HandState(is_left, hand_result.hand_landmarks[k], hw, axes))
     return hands
+
+
+def filter_hands(hands, pose_pts, width, height):
+    """오검출 손을 버린다 (명세 01 §1.7). (남은 손 목록, 버린 수)를 돌려줌.
+
+    포즈가 없으면 버리지 않는다. 거리는 픽셀로 비교해 종횡비를 맞춘다.
+    """
+    if pose_pts is None:
+        return hands, 0
+    shoulder = math.hypot((pose_pts[11].x - pose_pts[12].x) * width,
+                          (pose_pts[11].y - pose_pts[12].y) * height)
+    kept = []
+    for hand in hands:
+        wrist = pose_pts[15 if hand.is_left else 16]
+        gap = math.hypot((hand.landmarks[H_WRIST].x - wrist.x) * width,
+                         (hand.landmarks[H_WRIST].y - wrist.y) * height)
+        if gap > shoulder * MAX_WRIST_GAP or wrist.visibility < MIN_WRIST_VISIBILITY:
+            continue
+        kept.append(hand)
+    return kept, len(hands) - len(kept)

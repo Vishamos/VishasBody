@@ -12,7 +12,7 @@ import mediapipe as mp
 from body_packet import encode_frame
 from camera_reader import CameraReader
 from controller import ControllerConfig, log
-from hand_math import analyze_hands
+from hand_math import analyze_hands, filter_hands
 from renderer import Renderer
 from root_position import DEFAULT_FOV_DEG, estimate_root, focal_px
 from stats import TrackingStats
@@ -208,7 +208,8 @@ def main():
 
                 pose_pts = pose_result.pose_landmarks[0] if pose_result.pose_landmarks else None
                 if hand_result is not None:
-                    hands = analyze_hands(hand_result, hand_pose_pts)
+                    hands, dropped = filter_hands(analyze_hands(hand_result, hand_pose_pts), hand_pose_pts, width, height)
+                    stats.dropped_hands += dropped
                 if hand_started:
                     hand_pose_pts = pose_pts
                 pose_world = pose_result.pose_world_landmarks[0] if pose_result.pose_world_landmarks else None

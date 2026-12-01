@@ -31,6 +31,7 @@ class TrackingStats:
         self.move_ema = {i: 0.0 for i in WRISTS}
         self.move_n = 0
         self.hand_found = {True: 0, False: 0}      # 손 검출된 프레임 수 (True=왼손)
+        self.dropped_hands = 0                     # 오검출로 버린 손 검출 수 (명세 01 §1.7)
         self.time_sum = {k: 0.0 for k in TIMING_KEYS}
         self.time_ema = {k: 0.0 for k in TIMING_KEYS}
         self.slow_frames = 0        # frame 시간이 SLOW_FRAME_MS를 넘은 바퀴 수
@@ -113,6 +114,7 @@ class TrackingStats:
             lines.append(f"포즈 검출 {self.detected / self.frames * 100:.1f}%")
             lines.append(f"손 검출  왼손 {self.hand_found[True] / self.frames * 100:.1f}%, "
                          f"오른손 {self.hand_found[False] / self.frames * 100:.1f}%")
+            lines.append(f"오검출로 버린 손 검출 {self.dropped_hands}개")
             lines.append("평균 처리 시간  " + ", ".join(
                 f"{k} {self.time_sum[k] / self.frames:.1f}ms" for k in TIMING_KEYS))
             lines.append(f"느린 프레임 ({SLOW_FRAME_MS:.0f}ms 초과) {self.slow_frames}개 "
