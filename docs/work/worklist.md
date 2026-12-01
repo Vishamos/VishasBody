@@ -1,13 +1,13 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-30 12:00)
-- 진행 중: 없음
-- 마지막 완료: Doc-4, Env-2 (컨트롤러 연동 묶음은 문서까지 끝)
+## 현재 진행 (갱신: 2026-12-01)
+- 진행 중: Track-7, Track-19 (developer, 2026-12-01)
+- 마지막 완료: C922 화각 보정 84° (`bb14445`), Doc-4, Env-2
 - 대기: Track-2 ← Track-1 정지 떨림 측정값(plan_review 사용자 할 일)
 - 다음: 컨트롤러 연동 묶음 qa, 그 뒤 Send-4·Send-8(같은 송신 계층)
 
 ## 영역
-Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 번호: Doc-5, Spec-7, Send-9, Track-19, Env-4
+Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 번호: Doc-5, Spec-7, Send-9, Track-20, Env-4
 
 ## Doc. 문서
 - [ ] Doc-3 [P2] `simple-test` 스모크 가짜 함수에 `cv2.setWindowProperty` 추가 — 기획: 없음(AI 발견) / 이슈: #10
@@ -18,7 +18,8 @@ Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 
 
 ## Track. 트래킹
 - [ ] Track-2 [P1] 스무딩 여부와 위치 결정(One Euro, 트래커 쪽이면 1ms 미만) — 기획: `[Body-Track-Smooth]` / 명세: 01 §1.5 (보류 대기: 스무딩 여부와 위치)
-- [ ] Track-7 [P2] (재발 시) 포즈 손목과 먼 손 검출 버리기 — 기획: `[Body-Track-Hand]` / 명세: 01 §1.3 / 이슈: #9
+- [ ] Track-7 [P1] 포즈 손목과 먼 손·손목 visibility 낮은 손 검출 버리기 — 기획: `[vb-Track]` / 명세: 01 §1.7 / 이슈: #9
+- [ ] Track-19 [P2] 디버그 패널 FPS를 간격 EMA의 역수로 표시 — 기획: 없음(AI 발견) / 명세: 01 §2.5
 - [ ] Track-10 [P2] ONNX 백엔드 가정 값(OneEuro 계수, 손 영역 배율·이동)을 MediaPipe 공개 그래프 설정과 대조 — 기획: 없음(AI 발견) / 명세: 01 §1.6
 
 ## Env. 환경
