@@ -36,7 +36,7 @@
 | `docs/tech_spec/` | 기술 명세(구현 기준)와 명세별 "구현 현황". Body 패킷 형식은 이 프로젝트가 정한다 |
 | `docs/protocol/` | 받는 쪽(Vishamos)용 Body 데이터 규약. 명세가 바뀌면 함께 고친다 |
 | `docs/work/worklist.md` | 현재 진행과 남은 작업 |
-| `docs/work/plan_review.md` | 노션에 적을 것, 결정됨, 보류 |
+| `docs/work/plan_review.md` | 사용자 할 일(실기기 확인, 측정, 결정) |
 | `docs/qa/` | qa 사용자 시나리오 |
 | `src/` | Python 코드(진입점 `src/main.py`). 실행은 루트의 `BodyTracker.bat`(ONNX GPU, 기본), `BodyTrackerCPU.bat`(MediaPipe CPU) |
 | `tools/` | 개발 도구(`convert_onnx.py`: `.task` → ONNX 변환, 별도 TensorFlow 환경) |
