@@ -70,7 +70,13 @@ class SynapseSender:
     def _register(self, ws):
         ws.send(REGISTER_MESSAGE)   # 접속 바로 뒤 (규약 한도 5초)
         # 등록 대기를 넘기면 TimeoutError(OSError) -> 다시 접속 (§3.6)
-        reply = json.loads(ws.recv(timeout=self._settings.register_timeout_sec))
+        raw = ws.recv(timeout=self._settings.register_timeout_sec)
+        try:
+            reply = json.loads(raw)
+        except ValueError:
+            raise RegisterError(None) from None     # JSON이 아닌 답도 등록 실패로 보고 다시 접속
+        if not isinstance(reply, dict):
+            raise RegisterError(None)
         if reply.get("type") != "client.registered":
             raise RegisterError(reply.get("data"))
         # 등록 전에 쌓인 패킷은 버린다
