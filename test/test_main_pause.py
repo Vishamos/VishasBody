@@ -144,7 +144,8 @@ class TestPauseResume(unittest.TestCase):
             mock.patch.object(main.cv2, "VideoCapture", FakeCap),
             mock.patch.object(main.cv2, "waitKey", lambda *a: -1),
             mock.patch.object(main.cv2, "destroyAllWindows", lambda: None),
-            mock.patch.object(sys, "argv", ["main.py", "--backend", "mediapipe"]),
+            mock.patch.object(main, "acquire_single_instance", lambda: True),   # 실행 중인 트래커와 겹쳐도 테스트가 돌게
+            mock.patch.object(sys, "argv", ["main.py", "--backend", "mediapipe", "--console"]),   # 창을 보이며 시작하는 경로(기본값은 아이콘 모드)
         ]
         for p in patches:
             p.start()

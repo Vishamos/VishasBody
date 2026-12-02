@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,8 +17,9 @@ from hand_math import analyze_hands, filter_hands
 from renderer import Renderer
 from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px
 from stats import TrackingStats
-from synapse_sender import SynapseSender
+from synapse_sender import STATUS_NONE, SynapseSender
 from trackers import HandTracker, PoseTracker
+from tray import TrayIcon, WindowControl
 
 ROOT_DIR = Path(__file__).resolve().parent.parent   # 프로젝트 폴더. 어느 폴더에서 실행해도 찾도록
 POSE_MODEL = ROOT_DIR / "models" / "pose_landmarker_full.task"
@@ -39,6 +41,58 @@ def fourcc_name(cap):
     if all(32 <= c < 127 for c in chars):
         return "".join(map(chr, chars))
     return f"0x{code:08X}"
+
+
+MUTEX_NAME = "Local\\VishasBodyTracker"   # 이미 실행 중인지 확인하는 이름 있는 뮤텍스 (명세 01 §2.12)
+ERROR_ALREADY_EXISTS = 183
+_mutex = None
+_kernel32 = None
+
+
+def acquire_single_instance():
+    # 이미 실행 중이면 False. 잡은 핸들은 프로세스가 끝나거나 release_single_instance()까지 들고 있음
+    global _mutex, _kernel32
+    if sys.platform != "win32":
+        return True
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.CreateMutexW.restype = ctypes.c_void_p     # 64비트 핸들이 잘리지 않게
+    _kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+    _kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = _kernel32.CreateMutexW(None, False, MUTEX_NAME)
+    if handle and ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        _kernel32.CloseHandle(handle)
+        return False
+    _mutex = handle
+    return True
+
+
+def release_single_instance():
+    global _mutex
+    if _mutex:
+        _kernel32.CloseHandle(_mutex)
+        _mutex = None
+
+
+def show_error(message):
+    # 시작을 못 할 때 알리는 Windows 메시지 상자 (명세 01 §2.11). 콘솔도 창도 없을 때 이유를 알 길이 이것뿐
+    if sys.platform == "win32":
+        ctypes.windll.user32.MessageBoxW(None, message, "VishasBody", 0x10)   # MB_OK | MB_ICONERROR
+
+
+def fail(args, message):
+    # 시작 실패: 로그(컨트롤러로도 감)와 메시지 상자. --console은 콘솔에서 보이므로 상자를 띄우지 않음
+    log("error", message)
+    if not args.console:
+        show_error(message)
+
+
+def handle_window_key(renderer, ui, key):
+    # False면 종료. 아이콘 모드에서는 q·Esc·닫기 버튼이 창 숨기기가 됨 (명세 01 §2.8)
+    if not renderer.handle_key(key):
+        return False
+    if ui is not None and renderer.take_hide_request():
+        ui.set_visible(False)   # 실제 창 닫기는 다음 프레임 앞의 동기화에서
+    return True
 
 
 def timed(fn, *args):
@@ -69,6 +123,10 @@ def save_summary(run_info, summary):
 
 
 def main():
+    # pythonw(콘솔 없음)에서는 sys.stdout·stderr가 None이라 print가 실패함 -> 출력 대상이 없으면 버리는 곳으로 (명세 01 §2.10)
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
     # 출력을 다른 곳으로 넘길 때(! 실행 등)도 한글이 깨지지 않게 UTF-8로 고정
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -77,17 +135,29 @@ def main():
     parser.add_argument("--camera", type=int, default=0, help="카메라 번호")
     parser.add_argument("--backend", choices=("mediapipe", "onnx"), default="onnx",
                         help="추론 방식: onnx(ONNX Runtime DirectML GPU, 기본) / mediapipe(CPU)")
+    parser.add_argument("--console", action="store_true",
+                        help="알림 영역 아이콘 없이 창을 보이며 시작 (q·Esc·닫기 버튼이 종료). BodyTracker.bat --console")
     args = parser.parse_args()
 
+    if not acquire_single_instance():
+        fail(args, "[실행] 이미 실행 중입니다. 알림 영역(작업 표시줄 우측 하단)의 VishasBody 아이콘에서 창을 열거나 종료하세요")
+        return
+    try:
+        run(args)
+    finally:
+        release_single_instance()
+
+
+def run(args):
     missing = [p.name for p in (POSE_MODEL, HAND_MODEL) if not p.exists()]
     if missing:
-        log("error", f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. README '실행 방법'의 명령으로 내려받으세요")
+        fail(args, f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. README '실행 방법'의 명령으로 내려받으세요")
         return
     if args.backend == "onnx":
         missing = [p.name for p in ONNX_MODELS.values() if not p.exists()]
         if missing:
-            log("error", f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. tools/convert_onnx.py로 변환하거나 "
-                "BodyTrackerCPU.bat(--backend mediapipe)으로 실행하세요")
+            fail(args, f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. tools/convert_onnx.py로 변환하거나 "
+                 "BodyTrackerCPU.bat(--backend mediapipe)으로 실행하세요")
             return
         from onnx_trackers import OnnxHandTracker, OnnxPoseTracker
         pose_tracker = OnnxPoseTracker(ONNX_MODELS["pose_detector"], ONNX_MODELS["pose_landmarks_full"])
@@ -97,17 +167,21 @@ def main():
         pose_tracker = PoseTracker(POSE_MODEL)
         hand_tracker = HandTracker(HAND_MODEL)
         run_info = ["[추론] MediaPipe (CPU)"]
-    print(run_info[0])
+    log("info", run_info[0])   # 컨트롤러로도 보냄 (명세 01 §2.10, §6.6)
 
     config = load_config()
     # 카메라 API. DirectShow는 C922에서 MJPG 요청을 무시해 1280x720이 YUY2 10 FPS로 잡힌다.
     # MSMF는 같은 요청에서 59.5 FPS (2026-11-29 실측). 항목이 없으면 예전과 같은 DirectShow
     camera_api = config.get("camera_api", "dshow")
     if camera_api not in CAMERA_APIS:
-        log("error", f"[카메라] camera_api '{camera_api}'는 지원하지 않습니다 ({', '.join(CAMERA_APIS)} 중 하나)")
+        fail(args, f"[카메라] camera_api '{camera_api}'는 지원하지 않습니다 ({', '.join(CAMERA_APIS)} 중 하나)")
         return
     camera_fps = config.get("camera_fps", 30)
     cap = cv2.VideoCapture(args.camera, CAMERA_APIS[camera_api])
+    if not cap.isOpened():
+        cap.release()
+        fail(args, f"[카메라] {args.camera}번 카메라를 열지 못했습니다. 다른 프로그램이 쓰는지, --camera 번호가 맞는지 확인하세요")
+        return
     if "camera_width" in config and "camera_height" in config:
         # 카메라에 요청할 해상도. 드라이버가 가까운 모드를 고르므로 실제 크기는 아래 [카메라] 줄과 첫 프레임의 [루트] 줄에서 확인
         # (실행 PC RPC-20F: 960x540 요청 -> 1024x576 30 FPS, 1024x576을 그대로 요청하면 15 FPS)
@@ -131,7 +205,14 @@ def main():
     sender = SynapseSender(server_url, settings) if server_url else None
     seq = 0
     stats = TrackingStats()
-    renderer = Renderer("capture", debug=args.debug)
+    # 아이콘 모드(기본): 창 없이 시작하고 알림 영역 아이콘으로 열고 닫음 (명세 01 §2.6). --console은 예전처럼 창을 보이며 시작
+    ui = tray = None
+    if not args.console:
+        ui = WindowControl(visible=False)
+        tray = TrayIcon(ui, sender.status if sender else STATUS_NONE)
+        tray.start()
+    shown = args.console    # 지금 OpenCV 창이 떠 있는지. 메인 루프만 바꿈
+    renderer = Renderer("capture", debug=args.debug, visible=shown, close_hides=not args.console)
     start = time.time()
     hand_job = None         # 실행 중인 손 추론 (C#의 Task)
     hand_pose_pts = None    # 손 추론에 넘긴 프레임의 포즈 (좌우 판정용)
@@ -150,6 +231,15 @@ def main():
                 got = reader.next_frame(cam_seq)
                 if got is None:
                     break
+                if ui is not None:
+                    # 아이콘 스레드가 Lock으로 남긴 요청을 여기서만 처리 (OpenCV 창은 메인 루프에서만, 명세 01 §2.6∼2.9)
+                    if ui.quit_requested:
+                        break
+                    if ui.window_visible != shown:
+                        shown = ui.window_visible
+                        renderer.show() if shown else renderer.hide()
+                    if sender:
+                        tray.set_status(sender.status)
                 new_seq, frame, frame_time = got
                 timestamp_ms = int((frame_time - start) * 1000)   # 프레임을 읽은 시각 (명세 01 §4, 카메라 스레드가 기록)
 
@@ -166,9 +256,10 @@ def main():
                             seq += 1
                             sender.send(encode_frame(seq, timestamp_ms, None, [], None))   # 빈 패킷 1번
                     cam_seq = new_seq
-                    renderer.render(frame.shape, None, [], stats, None, paused=True)
-                    if not renderer.handle_key(cv2.waitKey(1) & 0xFF):
-                        break
+                    if shown:
+                        renderer.render(frame.shape, None, [], stats, None, paused=True)
+                        if not handle_window_key(renderer, ui, cv2.waitKey(1) & 0xFF):
+                            break
                     continue
                 if not running:
                     running = True
@@ -227,15 +318,19 @@ def main():
 
                 stats.update(pose_result, hands)
 
-                # 화면 (그리기 + 창 갱신 + 키 입력 대기 시간 포함)
-                t3 = time.perf_counter()
-                renderer.render(frame.shape, pose_result, hands, stats, root)
-                key = cv2.waitKey(1) & 0xFF
-                stats.add_time("draw", time.perf_counter() - t3)
+                # 화면 (그리기 + 창 갱신 + 키 입력 대기 시간 포함). 창이 숨겨진 동안은 그리지도 waitKey도 부르지 않음 (명세 01 §2.7)
+                key = None
+                if shown:
+                    t3 = time.perf_counter()
+                    renderer.render(frame.shape, pose_result, hands, stats, root)
+                    key = cv2.waitKey(1) & 0xFF
+                    stats.add_time("draw", time.perf_counter() - t3)
                 stats.add_time("frame", time.perf_counter() - t_loop)
-                if not renderer.handle_key(key):
+                if shown and not handle_window_key(renderer, ui, key):
                     break
     finally:
+        if tray:
+            tray.stop()
         if timer_1ms:
             ctypes.windll.winmm.timeEndPeriod(1)
         reader.stop()

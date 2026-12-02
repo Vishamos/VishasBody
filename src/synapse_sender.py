@@ -15,7 +15,10 @@ from controller import SIG_CONTROLLER, log, take_logs
 
 REGISTER_MESSAGE = json.dumps({"to": 0, "from": SIG_BODY, "type": "client.register", "data": ""})
 OPEN_TIMEOUT_SEC = 3.0   # WebSocket 접속 대기 (§3.6, 설정으로 바꾸지 않음)
-POLL_SEC = 0.5           # 보낼 패킷이 없을 때 종료 요청·받은 메시지·로그를 확인하는 간격
+STATUS_CONNECTED = "연결됨"      # 아이콘 툴팁 문구 (§2.9). "송신 없음"은 server_url이 없어 송신기가 없을 때 main이 씀
+STATUS_CONNECTING = "연결 중"
+STATUS_NONE = "송신 없음"
+POLL_SEC = 0.5          # 보낼 패킷이 없을 때 종료 요청·받은 메시지·로그를 확인하는 간격
 
 
 class SynapseSender:
@@ -25,6 +28,7 @@ class SynapseSender:
         self._settings = settings
         self._latest = queue.Queue(maxsize=1)    # 최신 패킷 1개만 (C#의 크기 1 ConcurrentQueue)
         self._stop = threading.Event()
+        self.status = STATUS_CONNECTING   # 아이콘 툴팁용 (§2.9). 문자열 하나를 바꿔 끼우는 것이라 읽는 쪽은 잠금 없이 봄
         self._thread = threading.Thread(target=self._run, name="synapse-sender", daemon=True)
         self._thread.start()
 
@@ -53,14 +57,17 @@ class SynapseSender:
                 except (InvalidURI, ValueError):
                     # 주소 형식 오류는 다시 시도해도 같음 (§3.7). 트래킹은 계속. 주소는 출력하지 않음
                     log("error", "[송신] 서버 주소 형식이 잘못됨 (ws:// 또는 wss://로 시작). 송신을 멈추고 트래킹만 합니다")
+                    self.status = STATUS_NONE
                     return
                 with ws:
                     self._register(ws)
                     self._send_logs(ws)     # 등록 전에 쌓인 로그부터 (등록 완료 줄이 20건 자리를 차지하지 않게)
                     log("info", "[송신] VishaSynapse 등록 완료")
                     last_error = None
+                    self.status = STATUS_CONNECTED
                     self._send_loop(ws)
             except (OSError, WebSocketException, RegisterError) as e:
+                self.status = STATUS_CONNECTING
                 error = describe(e)
                 if error != last_error:     # 같은 실패를 재시도마다 반복 출력하지 않음
                     log("warn", f"[송신] 연결 안 됨: {error}. {self._settings.reconnect_sec:g}초마다 다시 시도")

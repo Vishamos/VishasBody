@@ -60,14 +60,33 @@ class Renderer:
     """미리보기 창. 디버그 ON = 관절/손/축/점검 패널, OFF = 상태 표시만.
     카메라 영상은 어느 모드에서도 표시하지 않음 (방송 송출 방지)."""
 
-    def __init__(self, window_name="capture", debug=False, mirror=True):
+    def __init__(self, window_name="capture", debug=False, mirror=True, visible=True, close_hides=False):
+        # visible False = 창 없이 시작 (show()로 엶). close_hides True = q·Esc·닫기 버튼은 종료가 아니라 숨기기 요청 (명세 01 §2.6, §2.8)
         self.window = window_name
-        self.state = {"debug": debug, "mirror": mirror}   # mirror는 화면 표시에만 적용
+        self.state = {"debug": debug, "mirror": mirror}   # mirror는 화면 표시에만 적용. 숨겼다 열어도 유지 (§2.7)
         self._rects = {}
         self._quit_requested = False
-        self._raised = False     # 첫 표시 때 한 번만 맨 앞으로 (명세 01 §2.4)
+        self._close_hides = close_hides
+        self._hide_requested = False
+        self._raised = False     # 창을 열 때마다 한 번만 맨 앞으로 (명세 01 §2.4, §2.7)
+        if visible:
+            self.show()
+
+    def show(self):
+        self._raised = False
         cv2.namedWindow(self.window)
         cv2.setMouseCallback(self.window, self._on_mouse)
+
+    def hide(self):
+        # 이미 닫힌 창(닫기 버튼)이어도 안전하게
+        try:
+            cv2.destroyWindow(self.window)
+        except cv2.error:
+            pass
+
+    def take_hide_request(self):
+        request, self._hide_requested = self._hide_requested, False
+        return request
 
     # ---------- 입력 ----------
 
@@ -89,9 +108,14 @@ class Renderer:
             return False
 
     def handle_key(self, key):
-        """False를 돌려주면 종료. (q·Esc 키, QUIT 버튼, 창 닫기 버튼)"""
-        if key in (ord("q"), ESC_KEY) or self._quit_requested or not self._window_open():
+        """False를 돌려주면 종료. (q·Esc 키, QUIT 버튼, 창 닫기 버튼. close_hides이면 QUIT 버튼만 종료, 나머지는 숨기기 요청)"""
+        if self._quit_requested:
             return False
+        if key in (ord("q"), ESC_KEY) or not self._window_open():
+            if not self._close_hides:
+                return False
+            self._hide_requested = True
+            return True
         if key == ord("d"):
             self.state["debug"] = not self.state["debug"]
         if key == ord("m"):

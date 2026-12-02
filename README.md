@@ -41,7 +41,7 @@
 
 ## 4. 실행 방법
 
-**`BodyTracker.bat`을 더블클릭**하면 됩니다(ONNX, GPU). CPU(MediaPipe)로 돌리려면 **`BodyTrackerCPU.bat`**(= `BodyTracker.bat --backend mediapipe`). ONNX 모델이 없는 PC나 GPU가 부족할 때 씁니다. 처음 한 번만 아래를 준비합니다.
+**`BodyTracker.bat`을 더블클릭**하면 됩니다(ONNX, GPU). 콘솔 창 없이 **백그라운드로** 돌고, 트래커 창은 숨겨진 채 알림 영역(작업 표시줄 우측 하단, 숨은 아이콘 ^ 안일 수 있음)에 아이콘이 생깁니다(2026-12-02, 명세 01 §2.6∼2.13). CPU(MediaPipe)로 돌리려면 **`BodyTrackerCPU.bat`**(= `BodyTracker.bat --backend mediapipe`). ONNX 모델이 없는 PC나 GPU가 부족할 때 씁니다. 처음 한 번만 아래를 준비합니다.
 
 1. MediaPipe 모델 파일을 `models` 폴더에 내려받습니다(두 방식 모두 필요) (Google MediaPipe 공식 모델, Apache 2.0, git 제외).
    ```powershell
@@ -64,13 +64,16 @@
 
 - 패키지는 `BodyTracker.bat`이 빠진 것이 있을 때 `requirements.txt`대로 자동 설치합니다. `.venv`가 있으면 그 Python, 없으면 `py -3.12`를 씁니다. 직접 설치하려면 `py -3.12 -m pip install -r requirements.txt`.
 - 개발 PC도 `.venv`(3.12)를 만들어 같은 버전으로 맞춥니다. 웹캠 실행은 실행 PC에서 합니다.
-- 옵션: `--debug`(디버그 화면으로 시작), `--camera 1`(카메라 번호), `--backend mediapipe`(CPU)
+- 옵션: `--debug`(디버그 화면으로 시작), `--camera 1`(카메라 번호), `--backend mediapipe`(CPU), `--console`(예전 방식: 콘솔에서 실행, 아이콘 없이 창을 보이며 시작, q·Esc·창 닫기가 종료. 개발·측정용)
+- 시작을 못 하는 오류(모델 없음, 잘못된 `camera_api`, 카메라 열기 실패, 이미 실행 중)는 Windows 메시지 상자로 알리고 종료합니다. 같은 문장이 컨트롤러 로그로도 갑니다(`--console`은 상자 없이 콘솔에만).
+- 아이콘: 왼쪽 클릭 = 창 열기/숨기기, 오른쪽 메뉴 = 창 열기/숨기기·종료. 툴팁에 `연결됨`/`연결 중`/`송신 없음`. 창을 숨긴 동안은 그리지 않아 약 3.6ms/프레임을 아낍니다.
 
 | 조작 | 기능 |
 |---|---|
 | `d` / DEBUG 버튼 | 디버그 화면 ON/OFF |
 | `m` / MIRROR 버튼 | 좌우 반전 (화면 표시에만 적용, 전송 좌표는 그대로) |
-| `q` / `Esc` / QUIT 버튼 / 창 닫기(X) | 종료 → 터미널에 트래킹 요약 출력, `logs/tracker_summary.log`(git 제외)에 실행 조건과 함께 덧붙임(최근 20건 유지) |
+| `q` / `Esc` / 창 닫기(X) | 창 숨기기(트래커는 계속 돎. `--console`이면 종료) |
+| QUIT 버튼 / 아이콘 메뉴 "종료" | 종료 → 트래킹 요약(`--console`이면 터미널에도 출력), `logs/tracker_summary.log`(git 제외)에 실행 조건과 함께 덧붙임(최근 20건 유지) |
 
 - **카메라 영상은 어느 모드에서도 표시하지 않음** (방송 송출 방지, 의도된 설계)
 
@@ -78,9 +81,9 @@
 
 | 위치 | 역할 |
 |---|---|
-| `BodyTracker.bat` | 실행 파일. `.venv`가 있으면 그 Python, 없으면 `py -3.12`. 빠진 패키지 자동 설치. 인자는 `main.py`로 넘김 |
+| `BodyTracker.bat` | 실행 파일. `.venv`가 있으면 그 Python, 없으면 `py -3.12`. 빠진 패키지 자동 설치(콘솔). 성공하면 `pythonw`로 띄우고 콘솔은 닫힘(`--console`이면 `python`으로 콘솔 실행). 인자는 `main.py`로 넘김 |
 | `BodyTrackerCPU.bat` | `BodyTracker.bat --backend mediapipe` |
-| `requirements.txt` | 패키지 버전 고정 (mediapipe(opencv-contrib-python을 함께 설치), websockets, onnxruntime-directml) |
+| `requirements.txt` | 패키지 버전 고정 (mediapipe(opencv-contrib-python을 함께 설치), websockets, onnxruntime-directml, pystray, Pillow) |
 | `config/` | `config.example.json`(예시), `config.local.json`(PC별 서버 주소·화각, git 제외) |
 | `models/` | MediaPipe 모델 `*.task`(4번 명령으로 내려받음), ONNX 모델 `*.onnx`(변환). 모두 git 제외 |
 | `src/main.py` | 진입점. 카메라 루프, Pose/Hand **병렬 추론**(몸은 손을 기다리지 않음), 백엔드 선택, 각 부품 연결 |
@@ -92,6 +95,7 @@
 | `src/synapse_sender.py` | `SynapseSender` (송신 스레드: 접속 → 등록 → 최신 패킷 송신, 끊기면 재접속) |
 | `src/camera_reader.py` | `CameraReader`: 카메라 읽기(MJPG 해제 포함)를 별도 스레드로 돌려 처리와 겹침. 최신 프레임만 보관 |
 | `src/stats.py` | `TrackingStats` (FPS, 가시성, 이동량, 단계별 처리 시간, 느린·건너뛴 프레임, 종료 요약) |
+| `src/tray.py` | 알림 영역 아이콘(`pystray`, 아이콘 그림은 `Pillow`로 그림)과 창 숨김·종료 요청 플래그(`WindowControl`, Lock) |
 | `src/renderer.py` | `Renderer` (색 정의, 디버그/간단 화면, 버튼·키 입력) |
 | `src/legacy/pose_test.py` | 분리 전 단일 파일 버전. **비교용으로만 보관**, 더 이상 수정 안 함 |
 | `tools/convert_onnx.py` | `.task` → `models/*.onnx` 변환 (별도 TensorFlow 환경) |
