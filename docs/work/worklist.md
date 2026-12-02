@@ -13,7 +13,7 @@ Doc(문서), Spec(명세), Send(송신), Track(트래킹), Env(환경) / 다음 
 - [ ] Doc-3 [P2] `simple-test` 스모크 가짜 함수에 `cv2.setWindowProperty` 추가 — 기획: 없음(AI 발견) / 이슈: #10
 
 ## Send. 송신
-- [ ] Send-9 [P1] 컨트롤러 키 `root_calibrate`(기준 자세 다시 재기) — 기획: 없음(사용자 요청) / 명세: 01 §6.8
+- [ ] Send-9 [P1] 컨트롤러 키 `root_calibrate`(기준 자세 다시 재기) — 기획: 없음(사용자 요청) / 명세: 01 §6.8 / 이슈: VishasController-#7
 
 ## Track. 트래킹
 - [ ] Track-22 [P1] 앉은 자세 루트 = 어깨 중점 − 기준 오프셋(시작 3초 중앙값) — 기획: 없음(Track-21에서 발견) / 명세: 01 §5.8∼5.10
