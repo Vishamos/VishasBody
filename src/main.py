@@ -40,6 +40,7 @@ SUMMARY_MARK = "##### "   # 실행 하나의 시작 줄
 ERROR_LOG = ROOT_DIR / "logs" / "tracker_error.log"   # 처리되지 않은 예외를 덧붙임 (git 제외). 설정 값은 쓰지 않음 (명세 01 §2.16)
 ERROR_KEEP = 20
 CAMERA_APIS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF}   # config의 camera_api 값 -> OpenCV 캡처 API
+MSMF_HW_ENV = "OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS"       # 로그에 값만 남김 (Env-3)
 
 
 def fourcc_name(cap):
@@ -305,18 +306,24 @@ def run_tracker(args, ui, tray, boot):
         cap.release()
         fail(args, f"[카메라] {args.camera}번 카메라를 열지 못했습니다. 다른 프로그램이 쓰는지, --camera 번호가 맞는지 확인하세요")
         return
+    # MSMF 열기가 약 32s 걸림(2026-12-02). 열기 / 해상도·FPS 재설정 중 어디인지 가르려고 단계를 나눔 (Env-3, 명세 01 §2.15)
+    boot.mark("카메라 열기")
     if "camera_width" in config and "camera_height" in config:
         # 카메라에 요청할 해상도. 드라이버가 가까운 모드를 고르므로 실제 크기는 아래 [카메라] 줄과 첫 프레임의 [루트] 줄에서 확인
         # (실행 PC RPC-20F: 960x540 요청 -> 1024x576 30 FPS, 1024x576을 그대로 요청하면 15 FPS)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, config["camera_width"])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["camera_height"])
+        boot.mark("해상도")
         cap.set(cv2.CAP_PROP_FPS, camera_fps)
-        run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api})")
+        boot.mark("FPS")
+        # MSMF HW 변환 환경 변수 (미설정이면 OpenCV 기본값 켬)
+        hw = f", HW 변환 {os.environ.get(MSMF_HW_ENV, '기본')}" if camera_api == "msmf" else ""
+        run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api}{hw})")
         log("info", run_info[-1])
     run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
                     f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
     log("info", run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
-    boot.mark("카메라 열기")
+    boot.mark("카메라 조회")
     if startup_quit(ui, pose_tracker, hand_tracker):
         cap.release()
         return
