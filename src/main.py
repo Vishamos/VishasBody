@@ -119,12 +119,12 @@ def main():
     run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
                     f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
     log("info", run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
-    server_url = config["server_url"] if config else None
+    server_url = config.get("server_url") if config else None
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
     run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
-    if server_url is None:
-        log("info", "[송신] config 폴더에 config.local.json이 없어 보내지 않고 트래킹만 합니다 "
+    if not server_url:
+        log("info", "[송신] config.local.json이 없거나 server_url이 없어 보내지 않고 트래킹만 합니다 "
             "(config.example.json을 복사해 server_url을 고치면 송신)")
     settings = ControllerConfig(CONFIG_FILE, config)   # 컨트롤러 설정 (명세 01 §6).
     sender = SynapseSender(server_url, settings) if server_url else None
