@@ -372,7 +372,29 @@ class TestStartupFailure(MainTestBase):
         self.assertEqual(Env.caps, [])
         self.released.assert_not_called()
 
-    # 2.14 "실패면 아이콘을 내리고 메시지 상자": 순서 테스트는 이슈 #12 수정 뒤 재검증 때 추가
+    def test_icon_taken_down_before_message_box(self):
+        # 2.14 "시작 실패(2.11)면 아이콘을 내리고 메시지 상자를 띄운다" (이슈 #12)
+        for case in ("model", "camera_api", "camera_open"):
+            with self.subTest(case=case):
+                Env.events, Env.caps, Env.trays = [], [], []
+                self.box.reset_mock()
+                Env.open_ok = case != "camera_open"
+                cfg = {"camera_api": "v4l2"} if case == "camera_api" else {}
+                self.config_file.write_text(json.dumps(cfg), encoding="utf-8")
+                pose = self.dir / "none.task" if case == "model" else main.POSE_MODEL
+                with mock.patch.object(main, "POSE_MODEL", pose):
+                    self.run_main()
+                self.box.assert_called_once()
+                self.assertTrue(Env.trays[0].stopped)
+                self.assertLess(Env.events.index("tray_stop"), Env.events.index("message_box"), Env.events)
+
+    def test_no_box_left_over_after_console_failure(self):
+        # --console 실패가 남긴 상자 문구가 없어 다음 실행에서 상자가 뜨지 않음
+        Env.open_ok = False
+        self.run_main("--console")
+        Env.open_ok = True
+        self.run_main()
+        self.box.assert_not_called()
 
 
 class TestSingleInstanceMutex(unittest.TestCase):
@@ -503,6 +525,10 @@ class TestUnhandledException(MainTestBase):
                 main.excepthook(*info)
             self.box.assert_called_once()
             self.assertIn("tracker_error.log", self.box.call_args[0][0])
+            message = self.box.call_args[0][0]
+            self.assertIn("logs/tracker_error.log", message, "§2.16 상대 경로")
+            self.assertNotIn(str(self.dir), message, "전체 경로(사용자 이름) 없음")
+            self.assertNotIn(str(main.ERROR_LOG), message)
             with mock.patch.object(main, "_console_mode", True):
                 main.excepthook(*info)
             self.box.assert_called_once()   # 콘솔에서는 상자 없음
