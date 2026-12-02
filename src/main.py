@@ -92,10 +92,22 @@ def show_error(message):
         ctypes.windll.user32.MessageBoxW(None, message, "VishasBody", 0x10)   # MB_OK | MB_ICONERROR
 
 
+_pending_box = None   # fail()이 남긴, 아직 띄우지 않은 메시지 상자 문구
+
+
 def fail(args, message):
-    # 시작 실패: 로그(컨트롤러로도 감)와 메시지 상자. --console은 콘솔에서 보이므로 상자를 띄우지 않음
+    # 시작 실패: 로그(컨트롤러로도 감)는 바로, 메시지 상자는 아이콘을 내린 뒤 flush_error_box()에서 (명세 01 §2.14).
+    # 상자는 확인을 누를 때까지 멈추므로 먼저 띄우면 그동안 아이콘이 "시작 중"으로 남음. --console은 상자 없음
+    global _pending_box
     log("error", message)
     if not args.console:
+        _pending_box = message
+
+
+def flush_error_box():
+    global _pending_box
+    if _pending_box is not None:
+        message, _pending_box = _pending_box, None
         show_error(message)
 
 
@@ -211,7 +223,8 @@ def excepthook(exc_type, exc, tb):
     if not issubclass(exc_type, KeyboardInterrupt):
         record_error("MainThread", exc_type, exc, tb)
         if not _console_mode:
-            show_error(f"[오류] 처리되지 않은 오류로 종료합니다 ({exc_type.__name__}). 로그: {ERROR_LOG}")
+            show_error(f"[오류] 처리되지 않은 오류로 종료합니다 ({exc_type.__name__}). "
+                       f"로그: {ERROR_LOG.relative_to(ROOT_DIR).as_posix()}")   # 전체 경로는 사용자 이름이 방송에 보일 수 있음
     sys.__excepthook__(exc_type, exc, tb)
 
 
@@ -245,6 +258,7 @@ def main():
 
     if not acquire_single_instance():
         fail(args, "[실행] 이미 실행 중입니다. 알림 영역(작업 표시줄 우측 하단)의 VishasBody 아이콘에서 창을 열거나 종료하세요")
+        flush_error_box()   # 아이콘을 띄우기 전이라 바로
         return
     try:
         run(args)
@@ -266,6 +280,7 @@ def run(args):
     finally:
         if tray:
             tray.stop()
+        flush_error_box()   # 아이콘을 내린 뒤 (명세 01 §2.14)
 
 
 def run_tracker(args, ui, tray, boot):

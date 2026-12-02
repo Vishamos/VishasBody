@@ -12,5 +12,4 @@
 - 추가 측정(Track-16 흡수): 거리별 검출률(몸 3∼4m, 손 1.5∼2m), 점프·스쿼트 30초씩 검출률·추적 끊김 횟수, 누운 자세. 결과로 노출·OneEuro 조정 작업을 만듦
 - Logi Tune 설정 유지 확인(Track-17 흡수): 저조도 보정 끔·노출 -6이 Logi Tune 종료 후·USB 재연결 후에도 남는지. 결과는 README에 적음
 - Send-4 확인: `config.local.json`에서 `server_url`을 뺀 뒤 `BodyTracker.bat` 실행 → KeyError 없이 트래킹만 도는지 (명세 01 §3)
-- Track-23 확인(백그라운드 실행, 명세 01 §2.6∼2.13): (1) `BodyTracker.bat` → 콘솔 닫히고 알림 영역(^ 안일 수 있음)에 아이콘, 창 없음 (2) 왼쪽 클릭 열기/숨기기, 열 때 맨 앞, 간단/디버그·거울 유지 (3) q·Esc·X는 숨기기만, QUIT·메뉴 종료 뒤 `logs/tracker_summary.log`에 요약 (4) 툴팁 연결 중 → 연결됨, 서버 끄면 연결 중 (5) 다시 실행하면 메시지 상자 (6) 창 숨긴 상태 `[요약]` FPS·frame 시간이 이전과 같거나 나은지 (7) `--console`이 예전과 같은지
 - (선택) Vishamos 인스펙터에서 `useFilter` 켬/끔으로 둔함 비교 (Vishamos-#4 반영됨)
