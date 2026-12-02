@@ -60,6 +60,7 @@ VALIDATORS = {
     "camera_height": _valid_size,
     "camera_fov_deg": lambda v: _is_number(v) and 10 <= v <= 170,
     "tracking_enabled": lambda v: isinstance(v, bool),
+    "root_calibrate": lambda v: isinstance(v, bool),
 }
 # 파일에 없을 때 답하는 값 (§6.3). None은 카메라 기본 해상도
 DEFAULTS = {
@@ -86,6 +87,11 @@ class ControllerConfig:
             self._values[key] = value
         self._tracking = threading.Event()   # 메인 루프와 송신 스레드가 함께 봄. 켜면 항상 true (§6.7)
         self._tracking.set()
+        # root_calibrate (§6.8): 송신 스레드가 요청을 올리고 메인 루프가 RootTracker에 전달·완료를 알림
+        self._calib_lock = threading.Lock()
+        self._calib_request = False     # 재기 시작 요청 (메인 루프가 가져감)
+        self._calib_active = False      # config.get이 돌려줄 값: 요청부터 끝날 때까지 true
+        self._calib_done = False        # 끝났으니 현재 설정을 한 번 더 보내야 함
 
     @property
     def tracking_enabled(self):
@@ -100,15 +106,44 @@ class ControllerConfig:
     def register_timeout_sec(self):
         return self._values["register_timeout_sec"]
 
+    @property
+    def root_calibrate(self):
+        with self._calib_lock:
+            return self._calib_active
+
+    def take_calibrate_request(self):
+        # 메인 루프용: 재기 시작 요청이 있으면 True를 한 번 돌려줌 (재는 중 또 받으면 처음부터 다시)
+        with self._calib_lock:
+            request, self._calib_request = self._calib_request, False
+            return request
+
+    def finish_calibrate(self):
+        # 메인 루프용: 재기가 끝났을 때(저장 또는 실패) 부름. 그사이 새 요청이 왔으면 계속 재는 중으로 둠
+        with self._calib_lock:
+            if self._calib_request:
+                return
+            if self._calib_active:
+                self._calib_active = False
+                self._calib_done = True
+
+    def take_done_reply(self):
+        # 송신 스레드용: 재기가 끝났으면 현재 설정 답(§6.3 형식)을 한 번 돌려줌
+        with self._calib_lock:
+            done, self._calib_done = self._calib_done, False
+        return self._reply() if done else None
+
+    def _reply(self):
+        data = {**self._values, "tracking_enabled": self.tracking_enabled, "root_calibrate": self.root_calibrate}
+        return json.dumps({"to": SIG_CONTROLLER, "from": SIG_BODY, "type": "config.get", "data": data},
+                          ensure_ascii=False)
+
     def handle(self, message):
         # 받은 JSON(dict)이 41의 config.get·config.set이면 답할 문자열, 아니면 None (§6.1)
         if message.get("from") != SIG_CONTROLLER or message.get("type") not in ("config.get", "config.set"):
             return None
         if message["type"] == "config.set":
             self._apply(message.get("data"))
-        data = {**self._values, "tracking_enabled": self.tracking_enabled}
-        return json.dumps({"to": SIG_CONTROLLER, "from": SIG_BODY, "type": "config.get", "data": data},
-                          ensure_ascii=False)
+        return self._reply()
 
     def _apply(self, data):
         # 잘못된 키만 빼고 나머지는 적용 (§6.4, §6.5)
@@ -126,6 +161,12 @@ class ControllerConfig:
                     self._tracking.set()
                 else:
                     self._tracking.clear()
+            elif key == "root_calibrate":
+                if value:   # false는 무시 (§6.8)
+                    with self._calib_lock:
+                        self._calib_request = True
+                        self._calib_active = True
+                        self._calib_done = False
             elif self._values[key] != value:
                 changes[key] = value
         if not changes:

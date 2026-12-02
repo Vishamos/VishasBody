@@ -214,7 +214,11 @@ def main():
                 if hand_started:
                     hand_pose_pts = pose_pts
                 pose_world = pose_result.pose_world_landmarks[0] if pose_result.pose_world_landmarks else None
+                if settings.take_calibrate_request():   # 컨트롤러의 기준 자세 다시 재기 (명세 01 §6.8)
+                    root_tracker.start_calibration()
                 root = root_tracker.update(pose_pts, pose_world, width, height, focal, frame_time)
+                if not root_tracker.calibrating:
+                    settings.finish_calibrate()
 
                 if sender:
                     # seq는 패킷을 만들 때마다 올림: 송신 스레드가 버린 프레임은 받는 쪽에서 건너뜀으로 보임

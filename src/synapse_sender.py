@@ -89,6 +89,9 @@ class SynapseSender:
         while not self._stop.is_set():
             self._send_logs(ws)
             self._receive(ws)
+            done_reply = self._settings.take_done_reply()   # 루트 기준 재기가 끝났을 때 (§6.8)
+            if done_reply:
+                ws.send(done_reply)
             try:
                 packet = self._latest.get(timeout=POLL_SEC)
             except queue.Empty:

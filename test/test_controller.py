@@ -13,7 +13,7 @@ import controller  # noqa: E402
 from controller import ControllerConfig, log, take_logs  # noqa: E402
 
 KEYS = {"reconnect_sec", "register_timeout_sec", "camera_api", "camera_fps", "camera_width",
-        "camera_height", "camera_fov_deg", "tracking_enabled"}   # §6.2
+        "camera_height", "camera_fov_deg", "tracking_enabled", "root_calibrate"}   # §6.2
 DUMMY_URL = "ws://127.0.0.1:1/dummy"   # 더미 값
 
 
@@ -87,7 +87,8 @@ class TestConfigGet(ConfigTestBase):
         self.assertEqual(set(data), KEYS)
         self.assertEqual(data, {"reconnect_sec": 3, "register_timeout_sec": 10, "camera_api": "dshow",
                                 "camera_fps": 30, "camera_width": None, "camera_height": None,
-                                "camera_fov_deg": 72, "tracking_enabled": True})
+                                "camera_fov_deg": 72, "tracking_enabled": True,
+                                "root_calibrate": False})
         self.assertNotIn("127.0.0.1", cfg.handle(get_msg()))
 
     def test_file_values(self):
