@@ -60,7 +60,7 @@
    - `camera_fov_deg`: 웹캠 대각선 화각(도, 없으면 72). 루트 위치 거리 계산에 씁니다. 보정 방법은 명세 01 §5.6. **받는 해상도마다 값이 다릅니다.** 이전 실행 PC(RPC-20F): 640×480(4:3, 기본) → **60**, 1024×576(16:9, 960×540 요청) → **74**. 실행 PC(C922) 1280×720 → **84**(스펙 78, 2026-12-01 보정)
    - `camera_width`, `camera_height`: 카메라에 요청할 해상도(없으면 카메라 기본값, 실행 PC는 640x480). 드라이버가 가까운 모드를 고르므로 실제 크기는 실행 시 `[루트] 해상도` 줄에서 확인. 실행 PC(RPC-20F)는 960x540을 요청하면 16:9 1024x576 30 FPS(4:3보다 좌우 약 1.27배 넓음)를 받고, 1024x576을 그대로 요청하면 15 FPS가 됨. **해상도를 바꾸면 `camera_fov_deg`를 다시 보정**
    - `camera_fps`: 카메라에 요청할 FPS(없으면 30). `camera_width`·`camera_height`가 있을 때만 요청합니다
-   - `camera_api`: 카메라를 여는 방식 `"dshow"`(없을 때 기본) 또는 `"msmf"`. Logitech C922는 DirectShow에서 MJPG 요청이 무시되어 1280x720이 YUY2 10 FPS로 잡히고, `"msmf"`로는 59.5 FPS가 나옵니다(2026-11-29 실측). 실제 해상도·형식·드라이버 보고 FPS는 실행 시 `[카메라] 실제` 줄, 실제 평균 FPS는 종료 요약에서 확인
+   - `camera_api`: 카메라를 여는 방식 `"dshow"`(없을 때 기본) 또는 `"msmf"`. Logitech C922는 DirectShow에서 MJPG 요청이 무시되어 1280x720이 YUY2 10 FPS로 잡히고, `"msmf"`로는 59.5 FPS가 나옵니다(2026-11-29 실측). 실제 해상도·형식·드라이버 보고 FPS는 실행 시 `[카메라] 실제` 줄, 실제 평균 FPS는 종료 요약에서 확인. `msmf`는 하드웨어 변환(`OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS`)을 기본으로 끕니다. 켜 두면 C922에서 시작이 약 34초, 끄면 약 3초이고 FPS는 같습니다(2026-12-03 실측). 비교하려면 cmd에서 `set OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS=1` 뒤 같은 창에서 실행
 
 - 패키지는 `BodyTracker.bat`이 빠진 것이 있을 때 `requirements.txt`대로 자동 설치합니다. `.venv`가 있으면 그 Python, 없으면 `py -3.12`를 씁니다. 직접 설치하려면 `py -3.12 -m pip install -r requirements.txt`.
 - 개발 PC도 `.venv`(3.12)를 만들어 같은 버전으로 맞춥니다. 웹캠 실행은 실행 PC에서 합니다.

@@ -12,6 +12,12 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# MSMF 하드웨어 변환 끔이 기본 (Env-3, 명세 01 §2.17). 켜 두면 카메라 열기·cap.set마다 변환 경로를 다시 준비해
+# C922 1280x720 60 FPS 시작이 약 34s 걸림 -> 끄면 약 3s, FPS·frame 시간 같음 (2026-12-03 실측).
+# OpenCV가 읽기 전에 정해야 하므로 cv2 import 앞. 사용자가 환경 변수를 지정했으면 그 값을 따름
+MSMF_HW_ENV = "OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS"
+os.environ.setdefault(MSMF_HW_ENV, "0")
+
 import cv2
 
 from body_packet import encode_frame
@@ -40,8 +46,6 @@ SUMMARY_MARK = "##### "   # 실행 하나의 시작 줄
 ERROR_LOG = ROOT_DIR / "logs" / "tracker_error.log"   # 처리되지 않은 예외를 덧붙임 (git 제외). 설정 값은 쓰지 않음 (명세 01 §2.16)
 ERROR_KEEP = 20
 CAMERA_APIS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF}   # config의 camera_api 값 -> OpenCV 캡처 API
-MSMF_HW_ENV = "OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS"       # 로그에 값만 남김 (Env-3)
-
 
 def fourcc_name(cap):
     # 드라이버가 보고한 영상 형식(YUY2, MJPG 등). MSMF처럼 읽을 수 없는 값을 주면 16진수로 표시
@@ -316,7 +320,7 @@ def run_tracker(args, ui, tray, boot):
         boot.mark("해상도")
         cap.set(cv2.CAP_PROP_FPS, camera_fps)
         boot.mark("FPS")
-        # MSMF HW 변환 환경 변수 (미설정이면 OpenCV 기본값 켬)
+        # MSMF HW 변환 환경 변수 값 (맨 위에서 기본 0으로 정함)
         hw = f", HW 변환 {os.environ.get(MSMF_HW_ENV, '기본')}" if camera_api == "msmf" else ""
         run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api}{hw})")
         log("info", run_info[-1])

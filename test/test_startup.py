@@ -200,6 +200,10 @@ class TestStartup(unittest.TestCase):
             timer.mark("모델")
         self.assertEqual(timer.line(), "[시작] import 1.2s, 모델 0.8s, 합계 2.0s")
 
+    def test_msmf_hw_transforms_off_by_default(self):
+        # 명세 01 §2.17: 사용자가 지정하지 않았으면 main import 때(cv2보다 먼저) 0으로 정해짐
+        self.assertEqual(main.os.environ.get(main.MSMF_HW_ENV), "0")
+
 
 class TestErrorLog(unittest.TestCase):
     def setUp(self):
