@@ -14,7 +14,7 @@ from camera_reader import CameraReader
 from controller import ControllerConfig, log
 from hand_math import analyze_hands, filter_hands
 from renderer import Renderer
-from root_position import DEFAULT_FOV_DEG, estimate_root, focal_px
+from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px
 from stats import TrackingStats
 from synapse_sender import SynapseSender
 from trackers import HandTracker, PoseTracker
@@ -122,6 +122,7 @@ def main():
     server_url = config.get("server_url") if config else None
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
     run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
+    root_tracker = RootTracker(log)   # 시작 직후 기준 자세를 잼 (명세 01 §5.10)
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
     if not server_url:
         log("info", "[송신] config.local.json이 없거나 server_url이 없어 보내지 않고 트래킹만 합니다 "
@@ -213,7 +214,7 @@ def main():
                 if hand_started:
                     hand_pose_pts = pose_pts
                 pose_world = pose_result.pose_world_landmarks[0] if pose_result.pose_world_landmarks else None
-                root = estimate_root(pose_pts, pose_world, width, height, focal)
+                root = root_tracker.update(pose_pts, pose_world, width, height, focal, frame_time)
 
                 if sender:
                     # seq는 패킷을 만들 때마다 올림: 송신 스레드가 버린 프레임은 받는 쪽에서 건너뜀으로 보임

@@ -64,3 +64,76 @@ def estimate_root(pose_pts, pose_world, width, height, focal):
     if t[2] <= 0:        # 카메라 뒤
         return None
     return tuple(t)
+
+
+PELVIS = (23, 24)
+CALIBRATE_SEC = 3.0         # 기준 자세를 재는 시간 (§5.10)
+CALIBRATE_TIMEOUT_SEC = 10.0   # 이 안에 못 채우면 그만둠 (§5.10a)
+MAX_FRAME_DT = 0.25         # 프레임 간격이 이보다 길면(추론 멈춤 등) 잰 시간에 이만큼만 더함
+
+
+def _shoulder_mid(pose_world):
+    a, b = pose_world[11], pose_world[12]
+    return ((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+
+
+def _median(values):
+    s = sorted(values)
+    n = len(s)
+    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+class RootTracker:
+    """루트 위치. 골반이 보이면 5.1의 t, 앉은 자세면 어깨 중점 - 기준 오프셋 (§5.8∼5.10).
+
+    기준 오프셋 = 골반→어깨 중점 월드 벡터의 3초 중앙값. 저장하지 않는다.
+    start_calibration()을 부르면 다시 잰다(컨트롤러 요청 6.8이 쓸 진입점).
+    log: log(level, message) 함수 (controller.log. 순환 import를 피하려 받아서 씀)
+    """
+
+    def __init__(self, log):
+        self._log = log
+        self.offset = None          # 기준 오프셋 (x, y, z), 한 번도 못 정했으면 None (§5.10b)
+        self.calibrating = False
+        self.start_calibration()
+
+    def start_calibration(self):
+        """재기를 (처음부터 다시) 시작한다. 시계는 다음 update 호출에서 시작."""
+        self.calibrating = True
+        self._started = None
+        self._last = None
+        self._valid_sec = 0.0
+        self._samples = ([], [], [])
+        self._log("info", "[루트] 기준 자세 재는 중 (3초 바르게 앉기)")
+
+    def update(self, pose_pts, pose_world, width, height, focal, now):
+        """루트 (tx, ty, tz) 또는 None. now: 초(time.perf_counter)."""
+        t = estimate_root(pose_pts, pose_world, width, height, focal)
+        if self.calibrating:
+            self._calibrate(t, pose_world, now)
+        if t is None:
+            return None
+        if all(pose_pts[i].visibility >= VIS_THRESHOLD for i in PELVIS):   # §5.9
+            return t
+        if self.offset is None:     # §5.10b
+            return t
+        sx, sy, sz = _shoulder_mid(pose_world)
+        return (t[0] + sx - self.offset[0], t[1] + sy - self.offset[1], t[2] + sz - self.offset[2])
+
+    def _calibrate(self, t, pose_world, now):
+        if self._started is None:
+            self._started = now
+        dt = 0.0 if self._last is None else min(now - self._last, MAX_FRAME_DT)
+        self._last = now
+        if t is not None:       # 포즈가 잡힌 프레임만 셈 (§5.10a)
+            self._valid_sec += dt
+            for lst, v in zip(self._samples, _shoulder_mid(pose_world)):
+                lst.append(v)
+        if self._valid_sec >= CALIBRATE_SEC:
+            self.offset = tuple(_median(lst) for lst in self._samples)
+            self.calibrating = False
+            self._log("info", "[루트] 기준 자세 저장 (골반→어깨 x, y, z "
+                              f"{self.offset[0]:.3f}, {self.offset[1]:.3f}, {self.offset[2]:.3f} m)")
+        elif now - self._started >= CALIBRATE_TIMEOUT_SEC:
+            self.calibrating = False
+            self._log("warn", "[루트] 기준 자세를 재지 못함(포즈 부족). 이전 값 유지")
