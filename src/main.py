@@ -1,25 +1,31 @@
+import time
+T_START = time.perf_counter()   # 시작 단계 시간의 기준 (명세 01 §2.15). 다른 import보다 먼저 잼
+
 import argparse
 import ctypes
 import json
 import os
+import re
 import sys
-import time
+import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
-import mediapipe as mp
 
 from body_packet import encode_frame
 from camera_reader import CameraReader
 from controller import ControllerConfig, log
 from hand_math import analyze_hands, filter_hands
-from renderer import Renderer
 from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px
 from stats import TrackingStats
 from synapse_sender import STATUS_NONE, SynapseSender
-from trackers import HandTracker, PoseTracker
-from tray import TrayIcon, WindowControl
+from tray import STATUS_STARTING, TrayIcon, WindowControl
+
+# 무거운 import(mediapipe, onnxruntime)는 아이콘을 띄운 뒤 import_heavy()에서 한다 (명세 01 §2.14).
+# 테스트가 가짜로 바꿀 수 있게 모듈 이름은 미리 둠
+mp = PoseTracker = HandTracker = Renderer = None
 
 ROOT_DIR = Path(__file__).resolve().parent.parent   # 프로젝트 폴더. 어느 폴더에서 실행해도 찾도록
 POSE_MODEL = ROOT_DIR / "models" / "pose_landmarker_full.task"
@@ -31,6 +37,8 @@ CONFIG_FILE = ROOT_DIR / "config" / "config.local.json"   # PC별 서버 주소�
 SUMMARY_LOG = ROOT_DIR / "logs" / "tracker_summary.log"   # 종료 요약을 실행마다 덧붙임 (git 제외). 서버 주소는 쓰지 않음
 SUMMARY_KEEP = 20       # 로그에 남길 최근 실행 수 (설정끼리 비교할 만큼만)
 SUMMARY_MARK = "##### "   # 실행 하나의 시작 줄
+ERROR_LOG = ROOT_DIR / "logs" / "tracker_error.log"   # 처리되지 않은 예외를 덧붙임 (git 제외). 설정 값은 쓰지 않음 (명세 01 §2.16)
+ERROR_KEEP = 20
 CAMERA_APIS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF}   # config의 camera_api 값 -> OpenCV 캡처 API
 
 
@@ -86,6 +94,56 @@ def fail(args, message):
         show_error(message)
 
 
+def import_heavy(backend):
+    # 시간이 걸리는 import. 아이콘이 뜬 뒤에 부름 (명세 01 §2.14). 이미 채워진 이름(테스트의 가짜)은 건드리지 않음
+    global mp, PoseTracker, HandTracker, Renderer
+    if mp is None:
+        import mediapipe as mp
+    if PoseTracker is None or HandTracker is None:
+        from trackers import HandTracker, PoseTracker
+    if Renderer is None:
+        from renderer import Renderer
+    if backend == "onnx":
+        import onnx_trackers  # noqa: F401  (onnxruntime까지 여기서 불러 import 시간에 넣음)
+
+
+class StartupTimer:
+    """시작 단계별 걸린 시간 (명세 01 §2.15). 시작할 때만 쓴다"""
+
+    def __init__(self, t0):
+        self._last = t0
+        self._t0 = t0
+        self.steps = []
+
+    def mark(self, name):
+        now = time.perf_counter()
+        self.steps.append((name, now - self._last))
+        self._last = now
+
+    def line(self):
+        steps = ", ".join(f"{name} {sec:.1f}s" for name, sec in self.steps)
+        return f"[시작] {steps}, 합계 {self._last - self._t0:.1f}s"
+
+
+def startup_quit(ui, *closeables):
+    # 시작 중 아이콘 메뉴의 "종료"를 단계 경계에서 처리: 지금까지 연 것을 닫고 True (명세 01 §2.14)
+    if ui is None or not ui.quit_requested:
+        return False
+    for item in closeables:
+        item.close()
+    log("info", "[시작] 시작 중 종료 요청을 받아 끝냅니다")
+    return True
+
+
+def finish_startup(boot, run_info, tray, sender):
+    # 첫 프레임을 받은 직후 한 번: 단계 시간을 남기고 툴팁을 송신 상태로 (명세 01 §2.9, §2.14, §2.15)
+    boot.mark("첫 프레임")
+    run_info.append(boot.line())
+    log("info", run_info[-1])
+    if tray:
+        tray.set_status(sender.status if sender else STATUS_NONE)
+
+
 def handle_window_key(renderer, ui, key):
     # False면 종료. 아이콘 모드에서는 q·Esc·닫기 버튼이 창 숨기기가 됨 (명세 01 §2.8)
     if not renderer.handle_key(key):
@@ -122,6 +180,43 @@ def save_summary(run_info, summary):
         log("info", f"[요약] 로그 저장 실패: {type(e).__name__}")
 
 
+_console_mode = True    # 아이콘 모드의 메인 스레드 예외만 메시지 상자로 알림 (명세 01 §2.16). main()이 정함
+_error_lock = threading.Lock()
+
+
+def record_error(thread_name, exc_type, exc, tb):
+    # 처리되지 않은 예외를 로그 파일 끝에 덧붙이고(최근 ERROR_KEEP건) log error로도 보냄. 기록이 실패해도 조용히 (명세 01 §2.16)
+    text = "".join(traceback.format_exception(exc_type, exc, tb))
+    text = re.sub(r"wss?://[^\s'\"]+", "<주소>", text)   # 예외 메시지에 서버 주소가 실려 올 수 있음
+    try:
+        with _error_lock:
+            ERROR_LOG.parent.mkdir(exist_ok=True)
+            old = ERROR_LOG.read_text(encoding="utf-8") if ERROR_LOG.exists() else ""
+            blocks = [SUMMARY_MARK + b.strip() for b in old.split(SUMMARY_MARK) if b.strip()]
+            blocks.append(f"{SUMMARY_MARK}{time.strftime('%Y-%m-%d %H:%M:%S')} 스레드 {thread_name}\n{text.strip()}")
+            ERROR_LOG.write_text("\n\n".join(blocks[-ERROR_KEEP:]) + "\n", encoding="utf-8")
+        log("error", f"[오류] 처리되지 않은 예외 {exc_type.__name__} (스레드 {thread_name}). "
+            f"{ERROR_LOG.relative_to(ROOT_DIR)}에 기록")
+    except Exception:
+        pass
+
+
+def excepthook(exc_type, exc, tb):
+    # 메인 스레드. main()이 끝난 뒤(아이콘·뮤텍스는 이미 정리됨)에 불림
+    if not issubclass(exc_type, KeyboardInterrupt):
+        record_error("MainThread", exc_type, exc, tb)
+        if not _console_mode:
+            show_error(f"[오류] 처리되지 않은 오류로 종료합니다 ({exc_type.__name__}). 로그: {ERROR_LOG}")
+    sys.__excepthook__(exc_type, exc, tb)
+
+
+def thread_excepthook(hook_args):
+    if not issubclass(hook_args.exc_type, SystemExit):
+        thread = hook_args.thread.name if hook_args.thread else "?"
+        record_error(thread, hook_args.exc_type, hook_args.exc_value, hook_args.exc_traceback)
+    threading.__excepthook__(hook_args)
+
+
 def main():
     # pythonw(콘솔 없음)에서는 sys.stdout·stderr가 None이라 print가 실패함 -> 출력 대상이 없으면 버리는 곳으로 (명세 01 §2.10)
     for name in ("stdout", "stderr"):
@@ -138,6 +233,10 @@ def main():
     parser.add_argument("--console", action="store_true",
                         help="알림 영역 아이콘 없이 창을 보이며 시작 (q·Esc·닫기 버튼이 종료). BodyTracker.bat --console")
     args = parser.parse_args()
+    global _console_mode
+    _console_mode = args.console
+    sys.excepthook = excepthook
+    threading.excepthook = thread_excepthook
 
     if not acquire_single_instance():
         fail(args, "[실행] 이미 실행 중입니다. 알림 영역(작업 표시줄 우측 하단)의 VishasBody 아이콘에서 창을 열거나 종료하세요")
@@ -149,6 +248,22 @@ def main():
 
 
 def run(args):
+    # 아이콘을 뮤텍스 확인 직후 가장 먼저 띄운다 (명세 01 §2.14). 시작 실패·종료 때도 여기서 내림
+    boot = StartupTimer(T_START)
+    ui = tray = None
+    if not args.console:
+        ui = WindowControl(visible=False)
+        tray = TrayIcon(ui, STATUS_STARTING)
+        tray.start()
+    boot.mark("아이콘" if tray else "초기화")
+    try:
+        run_tracker(args, ui, tray, boot)
+    finally:
+        if tray:
+            tray.stop()
+
+
+def run_tracker(args, ui, tray, boot):
     missing = [p.name for p in (POSE_MODEL, HAND_MODEL) if not p.exists()]
     if missing:
         fail(args, f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. README '실행 방법'의 명령으로 내려받으세요")
@@ -159,6 +274,11 @@ def run(args):
             fail(args, f"[모델] models 폴더에 {', '.join(missing)}이 없습니다. tools/convert_onnx.py로 변환하거나 "
                  "BodyTrackerCPU.bat(--backend mediapipe)으로 실행하세요")
             return
+    import_heavy(args.backend)
+    boot.mark("import")
+    if startup_quit(ui):
+        return
+    if args.backend == "onnx":
         from onnx_trackers import OnnxHandTracker, OnnxPoseTracker
         pose_tracker = OnnxPoseTracker(ONNX_MODELS["pose_detector"], ONNX_MODELS["pose_landmarks_full"])
         hand_tracker = OnnxHandTracker(ONNX_MODELS["hand_detector"], ONNX_MODELS["hand_landmarks"])
@@ -168,6 +288,9 @@ def run(args):
         hand_tracker = HandTracker(HAND_MODEL)
         run_info = ["[추론] MediaPipe (CPU)"]
     log("info", run_info[0])   # 컨트롤러로도 보냄 (명세 01 §2.10, §6.6)
+    boot.mark("모델")
+    if startup_quit(ui, pose_tracker, hand_tracker):
+        return
 
     config = load_config()
     # 카메라 API. DirectShow는 C922에서 MJPG 요청을 무시해 1280x720이 YUY2 10 FPS로 잡힌다.
@@ -193,6 +316,10 @@ def run(args):
     run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
                     f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
     log("info", run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
+    boot.mark("카메라 열기")
+    if startup_quit(ui, pose_tracker, hand_tracker):
+        cap.release()
+        return
     server_url = config.get("server_url") if config else None
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
     run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
@@ -205,12 +332,7 @@ def run(args):
     sender = SynapseSender(server_url, settings) if server_url else None
     seq = 0
     stats = TrackingStats()
-    # 아이콘 모드(기본): 창 없이 시작하고 알림 영역 아이콘으로 열고 닫음 (명세 01 §2.6). --console은 예전처럼 창을 보이며 시작
-    ui = tray = None
-    if not args.console:
-        ui = WindowControl(visible=False)
-        tray = TrayIcon(ui, sender.status if sender else STATUS_NONE)
-        tray.start()
+    # 아이콘 모드(기본)는 run()에서 이미 띄움: 창 없이 시작하고 아이콘으로 열고 닫음 (명세 01 §2.6). --console은 예전처럼 창을 보이며 시작
     shown = args.console    # 지금 OpenCV 창이 떠 있는지. 메인 루프만 바꿈
     renderer = Renderer("capture", debug=args.debug, visible=shown, close_hides=not args.console)
     start = time.time()
@@ -224,6 +346,7 @@ def run(args):
     reader = CameraReader(cap).start()   # 카메라 읽기(MJPG 해제 포함)는 별도 스레드
     cam_seq = 0                          # 마지막으로 처리한 카메라 프레임 번호
     running = True                       # False = 추론 멈춤 중 (빈 패킷은 멈추는 순간 1번만)
+    starting = True                      # 첫 프레임 전 (시작 단계 시간을 남기는 한 번)
     try:
         with pose_tracker, hand_tracker, ThreadPoolExecutor(max_workers=2) as pool:
             while True:
@@ -231,6 +354,9 @@ def run(args):
                 got = reader.next_frame(cam_seq)
                 if got is None:
                     break
+                if starting:
+                    starting = False
+                    finish_startup(boot, run_info, tray, sender)
                 if ui is not None:
                     # 아이콘 스레드가 Lock으로 남긴 요청을 여기서만 처리 (OpenCV 창은 메인 루프에서만, 명세 01 §2.6∼2.9)
                     if ui.quit_requested:
@@ -329,8 +455,6 @@ def run(args):
                 if shown and not handle_window_key(renderer, ui, key):
                     break
     finally:
-        if tray:
-            tray.stop()
         if timer_1ms:
             ctypes.windll.winmm.timeEndPeriod(1)
         reader.stop()

@@ -10,6 +10,8 @@ from PIL import Image, ImageDraw
 
 TITLE = "VishasBody"
 ICON_SIZE = 64
+STATUS_STARTING = "시작 중"   # 모델 로딩·카메라 열기 동안의 툴팁 (명세 01 §2.14)
+READY_TIMEOUT = 2.0         # 아이콘이 뜰 때까지 기다리는 최대 시간(초)
 
 
 class WindowControl:
@@ -59,7 +61,13 @@ class TrayIcon:
             pystray.MenuItem("종료", lambda icon, item: control.request_quit()))
         self._status = status
         self._icon = pystray.Icon(TITLE, draw_icon(), self._title(status), menu)
-        self._thread = threading.Thread(target=self._icon.run, name="tray", daemon=True)
+        self._ready = threading.Event()   # 아이콘 창이 만들어져 stop·title을 불러도 되는 때 (C#의 ManualResetEvent)
+        self._thread = threading.Thread(target=lambda: self._icon.run(self._setup), name="tray", daemon=True)
+
+    def _setup(self, icon):
+        # 아이콘 스레드에서 한 번 불림. setup을 주면 pystray가 아이콘을 자동으로 보이지 않으므로 직접 켬
+        icon.visible = True
+        self._ready.set()
 
     @staticmethod
     def _title(status):
@@ -72,8 +80,11 @@ class TrayIcon:
         # 메인 루프용. 툴팁은 상태가 바뀔 때만 갱신 (명세 01 §2.9)
         if status != self._status:
             self._status = status
+            self._ready.wait(READY_TIMEOUT)   # 아이콘이 뜨기 전에 바꾸면 pystray가 실패함
             self._icon.title = self._title(status)
 
     def stop(self):
+        # 시작 직후 실패해도 아이콘이 다 뜬 뒤에 내림 (명세 01 §2.14)
+        self._ready.wait(READY_TIMEOUT)
         self._icon.stop()
         self._thread.join(timeout=1.0)
