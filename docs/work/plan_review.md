@@ -12,3 +12,4 @@
 - Logi Tune 설정 유지 확인(Track-17 흡수): 저조도 보정 끔·노출 -6이 Logi Tune 종료 후·USB 재연결 후에도 남는지. 결과는 README에 적음
 - Send-4 확인: `config.local.json`에서 `server_url`을 뺀 뒤 `BodyTracker.bat` 실행 → KeyError 없이 트래킹만 도는지 (명세 01 §3)
 - (선택) Vishamos 인스펙터에서 `useFilter` 켬/끔으로 둔함 비교 (Vishamos-#4 반영됨)
+- Send-10 확인(명세 01 §3.8): 서버를 끄고 1분 뒤 카메라 LED 꺼짐·툴팁 `서버 대기(카메라 꺼짐)`·창에 `WAITING FOR SERVER - CAMERA OFF` 글자만, 서버를 켜면 약 3초 안에 카메라·트래킹 재개. 컨트롤러에서 `disconnect_pause_min` 바꾸면 `config.get`에 반영
