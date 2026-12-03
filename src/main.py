@@ -229,9 +229,7 @@ def wait_for_server(ui, tray, sender, renderer, stats, shown, frame_shape, reope
         if ui is not None:
             if ui.quit_requested:
                 return None, shown
-            if ui.window_visible != shown:
-                shown = ui.window_visible
-                renderer.show() if shown else renderer.hide()
+            shown = sync_window(ui, renderer, shown)
         if sender.registered or sender.status == STATUS_NONE:
             if time.monotonic() >= next_try:
                 if not announced:
@@ -249,6 +247,24 @@ def wait_for_server(ui, tray, sender, renderer, stats, shown, frame_shape, reope
                 return None, shown
         else:
             time.sleep(SERVER_WAIT_POLL_SEC)
+
+
+def sync_window(ui, renderer, shown):
+    # 아이콘 스레드가 남긴 창 표시 요청을 반영 (OpenCV 창은 메인 스레드에서만). 새 표시 여부를 돌려줌
+    if ui.window_visible != shown:
+        shown = ui.window_visible
+        renderer.show() if shown else renderer.hide()
+    return shown
+
+
+def stop_inference(hand_job, body_smoother, stats):
+    # 추론 멈춤 공통 정리 (명세 01 §3.8, §6.7): 돌던 손 추론이 끝난 뒤에야 상태를 비울 수 있음.
+    # 비운 (hands, hand_pose_pts, prev_hands, side_mismatch)를 돌려줌. 호출한 쪽이 hand_job을 None으로 둠
+    if hand_job is not None:
+        hand_job.result()
+    body_smoother.reset()
+    stats.pause()
+    return [], None, {}, 0
 
 
 def timed(fn, *args):
@@ -455,12 +471,8 @@ def run_tracker(args, ui, tray, boot):
                     reader = cap = None
                     if running:     # tracking_enabled로 이미 멈춘 상태면 정리는 그때 끝남
                         running = False
-                        if hand_job is not None:
-                            hand_job.result()
-                            hand_job = None
-                        hands, hand_pose_pts, prev_hands, side_mismatch = [], None, {}, 0
-                        body_smoother.reset()
-                        stats.pause()
+                        hands, hand_pose_pts, prev_hands, side_mismatch = stop_inference(hand_job, body_smoother, stats)
+                        hand_job = None
                     t_wait = time.time()
                     cap, shown = wait_for_server(
                         ui, tray, sender, renderer, stats, shown, frame_shape,
@@ -482,9 +494,7 @@ def run_tracker(args, ui, tray, boot):
                     # 아이콘 스레드가 Lock으로 남긴 요청을 여기서만 처리 (OpenCV 창은 메인 루프에서만, 명세 01 §2.6∼2.9)
                     if ui.quit_requested:
                         break
-                    if ui.window_visible != shown:
-                        shown = ui.window_visible
-                        renderer.show() if shown else renderer.hide()
+                    shown = sync_window(ui, renderer, shown)
                     if sender:
                         tray.set_status(sender.status)
                 new_seq, frame, frame_time = got
@@ -495,12 +505,8 @@ def run_tracker(args, ui, tray, boot):
                 if not settings.tracking_enabled:
                     if running:
                         running = False
-                        if hand_job is not None:
-                            hand_job.result()       # 돌던 손 추론이 끝난 뒤에야 재개 때 상태를 비울 수 있음
-                            hand_job = None
-                        hands, hand_pose_pts, prev_hands, side_mismatch = [], None, {}, 0
-                        body_smoother.reset()
-                        stats.pause()
+                        hands, hand_pose_pts, prev_hands, side_mismatch = stop_inference(hand_job, body_smoother, stats)
+                        hand_job = None
                         if sender:
                             seq += 1
                             sender.send(encode_frame(seq, timestamp_ms, None, [], None))   # 빈 패킷 1번

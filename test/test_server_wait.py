@@ -21,7 +21,6 @@ import controller  # noqa: E402
 import main  # noqa: E402
 
 PAUSE_MIN = 0.002       # 0.12초. 테스트용으로 짧게
-REGISTER_AFTER = 0.5    # 시작 뒤 이 시간에 등록된 것으로 바꿈
 
 
 class Env:
@@ -106,10 +105,11 @@ class FakeSender:
 
     @property
     def registered(self):
-        return Env.registered
+        # 멈춰서 대기 화면을 그린 뒤에 등록된 것으로 봄. 시간 순서에 기대면 첫 import가 느릴 때 멈춤이 안 일어남
+        return Env.registered or (("render", False, True) in Env.events)
 
     def unregistered_sec(self):
-        return 0.0 if Env.registered else time.monotonic() - Env.t0
+        return 0.0 if self.registered else time.monotonic() - Env.t0
 
     def send(self, packet):
         Env.events.append(("packet",))
@@ -141,7 +141,6 @@ def fake_wait_key(ms=1):
 
 class ServerWaitBase(unittest.TestCase):
     config = {"server_url": "ws://127.0.0.1:1/dummy", "disconnect_pause_min": PAUSE_MIN}
-    register_after = REGISTER_AFTER
 
     def setUp(self):
         Env.events, Env.caps, Env.open_ok = [], [], []
@@ -188,9 +187,6 @@ class ServerWaitBase(unittest.TestCase):
 
     def run_main(self):
         Env.t0 = time.monotonic()
-        timer = threading.Timer(self.register_after, lambda: setattr(Env, "registered", True))
-        timer.start()
-        self.addCleanup(timer.cancel)
         main.main()
 
     def index(self, event):
@@ -280,7 +276,6 @@ class TestNoPause(ServerWaitBase):
     def test_zero_disables(self):
         self.config = {"server_url": "ws://127.0.0.1:1/dummy", "disconnect_pause_min": 0}
         (self.dir / "config.local.json").write_text(json.dumps(self.config), encoding="utf-8")
-        self.register_after = 99
         with self.finish_cap1():
             self.run_main()
         self.assertEqual(len([e for e in Env.events if e[0] == "open"]), 1)
@@ -288,7 +283,6 @@ class TestNoPause(ServerWaitBase):
     def test_no_server_url_not_applied(self):
         self.config = {"disconnect_pause_min": PAUSE_MIN}
         (self.dir / "config.local.json").write_text(json.dumps(self.config), encoding="utf-8")
-        self.register_after = 99
         with self.finish_cap1():
             self.run_main()
         self.assertEqual(len([e for e in Env.events if e[0] == "open"]), 1)
