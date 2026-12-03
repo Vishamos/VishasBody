@@ -49,6 +49,8 @@ class TrackingStats:
         self._prev_t = time.time()
         self._pause_t = 0.0
         self.paused_sec = 0.0       # 추론 멈춤으로 쉰 시간 합
+        self.server_waits = 0       # 서버 대기 멈춤 횟수 (명세 01 §3.8d)
+        self.server_wait_sec = 0.0  # 서버 대기 멈춤 시간 합
         self._prev_wl = None
         self.first_t = self.last_t = None   # 첫·마지막 프레임 시각 (평균 FPS용)
 
@@ -129,7 +131,8 @@ class TrackingStats:
         span = (self.last_t - self.first_t - self.paused_sec) if self.frames > 1 else 0.0
         fps = (self.frames - 1) / span if span > 0 else 0.0
         lines = ["", "===== 트래킹 요약 =====",
-                 f"시간 {elapsed:.1f}s (프레임 구간 {span:.1f}s), 프레임 {self.frames}, 평균 FPS {fps:.1f}"]
+                 f"시간 {elapsed:.1f}s (프레임 구간 {span:.1f}s), 프레임 {self.frames}, 평균 FPS {fps:.1f}",
+                 f"서버 대기 멈춤 {self.server_waits}회, 합계 {self.server_wait_sec:.1f}s"]
         if self.frames:
             lines.append(f"포즈 검출 {self.detected / self.frames * 100:.1f}%")
             lines.append(f"손 검출  왼손 {self.hand_found[True] / self.frames * 100:.1f}%, "

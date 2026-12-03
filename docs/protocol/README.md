@@ -210,7 +210,7 @@ Body(웹캠 바디 트래커, 시그니처 31)가 Vishamos(시그니처 11)로 �
 | 방향 | `type` | `data` |
 |---|---|---|
 | 41 → 31 | `config.get` | `""` |
-| 31 → 41 | `config.get` | §6.2 키 전체 (예: `{"reconnect_sec":3,"register_timeout_sec":10,"camera_api":"msmf","camera_fps":60,"camera_width":1280,"camera_height":720,"camera_fov_deg":78,"tracking_enabled":true,"root_calibrate":false}`) |
+| 31 → 41 | `config.get` | §6.2 키 전체 (예: `{"reconnect_sec":3,"register_timeout_sec":10,"camera_api":"msmf","camera_fps":60,"camera_width":1280,"camera_height":720,"camera_fov_deg":78,"disconnect_pause_min":1,"tracking_enabled":true,"root_calibrate":false}`) |
 | 41 → 31 | `config.set` | 바꿀 키만. 처리 뒤 Body가 `config.get` 답과 같은 형식으로 현재 설정을 보낸다 |
 | 31 → 41 | `log` | `{"level": "error"\|"warn"\|"info", "message": "<콘솔 줄>", "time": <Unix ms>}` (§6.3) |
 
@@ -222,6 +222,7 @@ Body(웹캠 바디 트래커, 시그니처 31)가 Vishamos(시그니처 11)로 �
 |---|---|---|---|
 | `reconnect_sec` | 수, 0 초과 60 이하 | 3 | 다음 재접속부터 |
 | `register_timeout_sec` | 수, 0 초과 60 이하 | 10 | 다음 등록부터 |
+| `disconnect_pause_min` | 수, 0 이상 60 이하 (0은 끔) | 1 | 바로(지금까지 잰 등록 안 된 시간에 새 값 적용). 서버에 등록되지 않은 상태가 이 시간(분) 이어지면 카메라를 닫고 추론을 멈추며, 등록되면 카메라를 다시 열고 재개한다. `tracking_enabled`와 따로 동작 |
 | `camera_api` | `"dshow"` 또는 `"msmf"` | `"dshow"` | **트래커를 다시 켜야** |
 | `camera_fps` | 정수 1∼240 | 30 | **트래커를 다시 켜야** |
 | `camera_width`, `camera_height` | 정수 1∼7680 또는 `null`(카메라 기본 해상도) | `null` | **트래커를 다시 켜야** |

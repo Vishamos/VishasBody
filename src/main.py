@@ -27,7 +27,7 @@ from hand_math import analyze_hands, assign_sides_continuous, filter_hands
 from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px
 from smoothing import BodySmoother
 from stats import TrackingStats
-from synapse_sender import STATUS_NONE, SynapseSender
+from synapse_sender import STATUS_NONE, STATUS_SERVER_WAIT, SynapseSender
 from tray import STATUS_STARTING, TrayIcon, WindowControl
 
 # 무거운 import(mediapipe, onnxruntime)는 아이콘을 띄운 뒤 import_heavy()에서 한다 (명세 01 §2.14).
@@ -169,6 +169,86 @@ def handle_window_key(renderer, ui, key):
     if ui is not None and renderer.take_hide_request():
         ui.set_visible(False)   # 실제 창 닫기는 다음 프레임 앞의 동기화에서
     return True
+
+
+def open_camera(args, config, camera_api, camera_fps, run_info, boot=None):
+    # 카메라를 config 값으로 열어 cap을 돌려줌. 못 열면 None (알림은 부르는 쪽). 시작 때와 서버 대기 뒤 다시 열 때(명세 01 §3.8c) 같이 씀.
+    # boot가 있으면 시작 단계 시간을 남김 (Env-3, 명세 01 §2.15)
+    mark = boot.mark if boot else (lambda name: None)
+    cap = cv2.VideoCapture(args.camera, CAMERA_APIS[camera_api])
+    if not cap.isOpened():
+        cap.release()
+        return None
+    # MSMF 열기가 약 32s 걸림(2026-12-02). 열기 / 해상도·FPS 재설정 중 어디인지 가르려고 단계를 나눔
+    mark("카메라 열기")
+    if "camera_width" in config and "camera_height" in config:
+        # 카메라에 요청할 해상도. 드라이버가 가까운 모드를 고르므로 실제 크기는 아래 [카메라] 줄과 첫 프레임의 [루트] 줄에서 확인
+        # (실행 PC RPC-20F: 960x540 요청 -> 1024x576 30 FPS, 1024x576을 그대로 요청하면 15 FPS)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, config["camera_width"])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["camera_height"])
+        mark("해상도")
+        cap.set(cv2.CAP_PROP_FPS, camera_fps)
+        mark("FPS")
+        # MSMF HW 변환 환경 변수 값 (맨 위에서 기본 0으로 정함)
+        hw = f", HW 변환 {os.environ.get(MSMF_HW_ENV, '기본')}" if camera_api == "msmf" else ""
+        run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api}{hw})")
+        log("info", run_info[-1])
+    run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+                    f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
+    log("info", run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
+    mark("카메라 조회")
+    return cap
+
+
+def reopen_camera(args, config, camera_api, camera_fps):
+    # 서버 대기 뒤 시작 때와 같은 값으로 다시 열기. 실패는 메시지 상자 없이 로그만 (명세 01 §3.8c)
+    cap = open_camera(args, config, camera_api, camera_fps, [])
+    if cap is None:
+        log("error", "[카메라] 다시 열기 실패. 10초 뒤 다시 시도")
+    return cap
+
+
+def server_wait_due(sender, settings):
+    # 메인 루프가 프레임마다 부름 (명세 01 §3.8a): 값 몇 개를 읽는 정도. 송신 없음(주소 오류로 송신 스레드가 끝남 포함)은 적용하지 않음
+    minutes = settings.disconnect_pause_min
+    return bool(minutes) and sender.status != STATUS_NONE and sender.unregistered_sec() >= minutes * 60
+
+
+SERVER_WAIT_POLL_SEC = 0.1      # 서버 대기 중 등록 여부·종료 요청을 확인하고 창을 그리는 주기 (명세 01 §3.8b)
+REOPEN_RETRY_SEC = 10.0         # 카메라 다시 열기 실패 뒤 재시도 간격 (명세 01 §3.8c)
+
+
+def wait_for_server(ui, tray, sender, renderer, stats, shown, frame_shape, reopen):
+    # 서버 대기 멈춤 (명세 01 §3.8b, §3.8c): 카메라를 닫은 채 등록될 때까지 기다렸다가 reopen()으로 카메라를 다시 엶.
+    # (열린 cap, 창 표시 여부)를 돌려줌. 종료 요청이면 cap이 None. 바쁜 대기 없이 100ms 단위로 쉼
+    if tray:
+        tray.set_status(STATUS_SERVER_WAIT)
+    next_try = 0.0
+    announced = False
+    while True:
+        if ui is not None:
+            if ui.quit_requested:
+                return None, shown
+            if ui.window_visible != shown:
+                shown = ui.window_visible
+                renderer.show() if shown else renderer.hide()
+        if sender.registered or sender.status == STATUS_NONE:
+            if time.monotonic() >= next_try:
+                if not announced:
+                    announced = True
+                    log("info", "[송신] 서버 다시 연결: 카메라 여는 중")
+                cap = reopen()
+                if cap is not None:
+                    return cap, shown
+                next_try = time.monotonic() + REOPEN_RETRY_SEC
+        else:
+            announced, next_try = False, 0.0    # 등록이 다시 풀렸다가 붙으면 바로 시도
+        if shown:
+            renderer.render(frame_shape, None, [], stats, None, waiting=True)
+            if not handle_window_key(renderer, ui, cv2.waitKey(int(SERVER_WAIT_POLL_SEC * 1000)) & 0xFF):
+                return None, shown
+        else:
+            time.sleep(SERVER_WAIT_POLL_SEC)
 
 
 def timed(fn, *args):
@@ -321,29 +401,10 @@ def run_tracker(args, ui, tray, boot):
         fail(args, f"[카메라] camera_api '{camera_api}'는 지원하지 않습니다 ({', '.join(CAMERA_APIS)} 중 하나)")
         return
     camera_fps = config.get("camera_fps", 30)
-    cap = cv2.VideoCapture(args.camera, CAMERA_APIS[camera_api])
-    if not cap.isOpened():
-        cap.release()
+    cap = open_camera(args, config, camera_api, camera_fps, run_info, boot)
+    if cap is None:
         fail(args, f"[카메라] {args.camera}번 카메라를 열지 못했습니다. 다른 프로그램이 쓰는지, --camera 번호가 맞는지 확인하세요")
         return
-    # MSMF 열기가 약 32s 걸림(2026-12-02). 열기 / 해상도·FPS 재설정 중 어디인지 가르려고 단계를 나눔 (Env-3, 명세 01 §2.15)
-    boot.mark("카메라 열기")
-    if "camera_width" in config and "camera_height" in config:
-        # 카메라에 요청할 해상도. 드라이버가 가까운 모드를 고르므로 실제 크기는 아래 [카메라] 줄과 첫 프레임의 [루트] 줄에서 확인
-        # (실행 PC RPC-20F: 960x540 요청 -> 1024x576 30 FPS, 1024x576을 그대로 요청하면 15 FPS)
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, config["camera_width"])
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["camera_height"])
-        boot.mark("해상도")
-        cap.set(cv2.CAP_PROP_FPS, camera_fps)
-        boot.mark("FPS")
-        # MSMF HW 변환 환경 변수 값 (맨 위에서 기본 0으로 정함)
-        hw = f", HW 변환 {os.environ.get(MSMF_HW_ENV, '기본')}" if camera_api == "msmf" else ""
-        run_info.append(f"[카메라] 요청 {config['camera_width']}x{config['camera_height']} {camera_fps} FPS ({camera_api}{hw})")
-        log("info", run_info[-1])
-    run_info.append(f"[카메라] 실제 {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
-                    f"형식 {fourcc_name(cap)} 드라이버 보고 {cap.get(cv2.CAP_PROP_FPS):.0f} FPS")
-    log("info", run_info[-1] + " (실제 FPS는 종료 요약에서 확인)")
-    boot.mark("카메라 조회")
     if startup_quit(ui, pose_tracker, hand_tracker):
         cap.release()
         return
@@ -375,12 +436,42 @@ def run_tracker(args, ui, tray, boot):
     timer_1ms = sys.platform == "win32" and ctypes.windll.winmm.timeBeginPeriod(1) == 0
     reader = CameraReader(cap).start()   # 카메라 읽기(MJPG 해제 포함)는 별도 스레드
     cam_seq = 0                          # 마지막으로 처리한 카메라 프레임 번호
+    cam_frames_done = 0                  # 서버 대기로 닫은 카메라 스레드들의 읽은 프레임·cap.read 시간 합 (종료 요약용)
+    cam_read_done = 0.0
+    frame_shape = (480, 640, 3)          # 서버 대기 화면 크기용. 첫 프레임 뒤로는 마지막 프레임 크기
     running = True                       # False = 추론 멈춤 중 (빈 패킷은 멈추는 순간 1번만)
     starting = True                      # 첫 프레임 전 (시작 단계 시간을 남기는 한 번)
     try:
         with pose_tracker, hand_tracker, ThreadPoolExecutor(max_workers=2) as pool:
             while True:
                 t_loop = time.perf_counter()
+                if sender and server_wait_due(sender, settings):
+                    # 서버 대기 멈춤 (명세 01 §3.8): 카메라를 닫고 추론을 멈춤. 빈 패킷은 보내지 않음(연결 없음)
+                    log("info", f"[송신] 서버 연결 없음 {settings.disconnect_pause_min:g}분: 카메라·추론 멈춤")
+                    reader.stop()
+                    cam_frames_done += reader.frames
+                    cam_read_done += reader.read_sec_sum
+                    cap.release()
+                    reader = cap = None
+                    if running:     # tracking_enabled로 이미 멈춘 상태면 정리는 그때 끝남
+                        running = False
+                        if hand_job is not None:
+                            hand_job.result()
+                            hand_job = None
+                        hands, hand_pose_pts, prev_hands, side_mismatch = [], None, {}, 0
+                        body_smoother.reset()
+                        stats.pause()
+                    t_wait = time.time()
+                    cap, shown = wait_for_server(
+                        ui, tray, sender, renderer, stats, shown, frame_shape,
+                        lambda: reopen_camera(args, config, camera_api, camera_fps))
+                    stats.server_waits += 1
+                    stats.server_wait_sec += time.time() - t_wait
+                    if cap is None:
+                        break
+                    reader = CameraReader(cap).start()
+                    cam_seq = 0
+                    continue    # 추론 재개(ONNX reset 포함)는 아래 running 확인이 함. tracking_enabled false면 그대로 멈춤 (§3.8d)
                 got = reader.next_frame(cam_seq)
                 if got is None:
                     break
@@ -397,6 +488,7 @@ def run_tracker(args, ui, tray, boot):
                     if sender:
                         tray.set_status(sender.status)
                 new_seq, frame, frame_time = got
+                frame_shape = frame.shape
                 timestamp_ms = int((frame_time - start) * 1000)   # 프레임을 읽은 시각 (명세 01 §4, 카메라 스레드가 기록)
 
                 # 추론 멈춤 (명세 01 §6.7): 카메라는 계속 읽고 추론·통계는 건너뜀. 통계는 추론한 프레임만 셈
@@ -494,9 +586,13 @@ def run_tracker(args, ui, tray, boot):
     finally:
         if timer_1ms:
             ctypes.windll.winmm.timeEndPeriod(1)
-        reader.stop()
-        stats.set_camera(reader.frames, reader.read_sec_sum)
-        cap.release()
+        if reader is not None:      # 서버 대기 중 종료하면 이미 닫혀 있음
+            reader.stop()
+            cam_frames_done += reader.frames
+            cam_read_done += reader.read_sec_sum
+        stats.set_camera(cam_frames_done, cam_read_done)
+        if cap is not None:
+            cap.release()
         cv2.destroyAllWindows()
         summary = stats.summary()
         print(summary)

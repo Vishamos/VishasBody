@@ -13,7 +13,7 @@ import controller  # noqa: E402
 from controller import ControllerConfig, log, take_logs  # noqa: E402
 
 KEYS = {"reconnect_sec", "register_timeout_sec", "camera_api", "camera_fps", "camera_width",
-        "camera_height", "camera_fov_deg", "tracking_enabled", "root_calibrate"}   # §6.2
+        "camera_height", "camera_fov_deg", "tracking_enabled", "root_calibrate", "disconnect_pause_min"}   # §6.2
 DUMMY_URL = "ws://127.0.0.1:1/dummy"   # 더미 값
 
 
@@ -88,7 +88,7 @@ class TestConfigGet(ConfigTestBase):
         self.assertEqual(data, {"reconnect_sec": 3, "register_timeout_sec": 10, "camera_api": "dshow",
                                 "camera_fps": 30, "camera_width": None, "camera_height": None,
                                 "camera_fov_deg": 72, "tracking_enabled": True,
-                                "root_calibrate": False})
+                                "root_calibrate": False, "disconnect_pause_min": 1})
         self.assertNotIn("127.0.0.1", cfg.handle(get_msg()))
 
     def test_file_values(self):
@@ -124,6 +124,7 @@ class TestConfigSetValidation(ConfigTestBase):
         "camera_width": [1, 7680],
         "camera_height": [1, 7680],
         "camera_fov_deg": [10, 170, 84.5],
+        "disconnect_pause_min": [0, 0.5, 1, 60, 60.0],
     }
     # §6.4 범위 밖·형식 오류 (거부)
     INVALID = {
@@ -135,6 +136,7 @@ class TestConfigSetValidation(ConfigTestBase):
         "camera_height": [0, 7681, 720.5, True],
         "camera_fov_deg": [9.99, 170.01, "84", None],
         "tracking_enabled": [0, 1, "false", None],
+        "disconnect_pause_min": [-1, 60.001, "1", True, None],
     }
 
     def test_valid_values_applied_and_saved(self):

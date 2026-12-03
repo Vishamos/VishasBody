@@ -6,6 +6,7 @@
 import json
 import queue
 import threading
+import time
 
 from websockets.exceptions import ConnectionClosed, InvalidURI, WebSocketException
 from websockets.sync.client import connect
@@ -18,6 +19,7 @@ OPEN_TIMEOUT_SEC = 3.0   # WebSocket 접속 대기 (§3.6, 설정으로 바꾸�
 STATUS_CONNECTED = "연결됨"      # 아이콘 툴팁 문구 (§2.9). "송신 없음"은 server_url이 없어 송신기가 없을 때 main이 씀
 STATUS_CONNECTING = "연결 중"
 STATUS_NONE = "송신 없음"
+STATUS_SERVER_WAIT = "서버 대기(카메라 꺼짐)"   # 서버 대기 멈춤 중 (§3.8). 송신기가 아니라 main이 툴팁에 씀
 POLL_SEC = 0.5          # 보낼 패킷이 없을 때 종료 요청·받은 메시지·로그를 확인하는 간격
 
 
@@ -29,6 +31,7 @@ class SynapseSender:
         self._latest = queue.Queue(maxsize=1)    # 최신 패킷 1개만 (C#의 크기 1 ConcurrentQueue)
         self._stop = threading.Event()
         self.status = STATUS_CONNECTING   # 아이콘 툴팁용 (§2.9). 문자열 하나를 바꿔 끼우는 것이라 읽는 쪽은 잠금 없이 봄
+        self._unreg_since = time.monotonic()   # 등록되지 않은 상태가 시작된 시각 (§3.8a). 송신 스레드만 씀
         self._thread = threading.Thread(target=self._run, name="synapse-sender", daemon=True)
         self._thread.start()
 
@@ -42,6 +45,14 @@ class SynapseSender:
             self._latest.put_nowait(packet)
         except queue.Full:
             pass    # 송신 스레드와 겹친 경우. 다음 프레임이 곧 온다.
+
+    @property
+    def registered(self):
+        return self.status == STATUS_CONNECTED
+
+    def unregistered_sec(self):
+        # 메인 루프용 (§3.8a): 등록되지 않은 연속 시간. 등록된 동안은 0
+        return 0.0 if self.registered else time.monotonic() - self._unreg_since
 
     def close(self):
         self._stop.set()
@@ -67,6 +78,8 @@ class SynapseSender:
                     self.status = STATUS_CONNECTED
                     self._send_loop(ws)
             except (OSError, WebSocketException, RegisterError) as e:
+                if self.status == STATUS_CONNECTED:
+                    self._unreg_since = time.monotonic()   # 등록이 풀린 때부터 다시 잼
                 self.status = STATUS_CONNECTING
                 error = describe(e)
                 if error != last_error:     # 같은 실패를 재시도마다 반복 출력하지 않음

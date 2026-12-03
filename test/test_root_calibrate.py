@@ -430,6 +430,12 @@ class FakeHand(FakeTracker):
 
 
 class FakeSender:
+    status = "연결됨"        # 서버 대기 멈춤(§3.8) 확인용: 항상 등록된 상태
+    registered = True
+
+    def unregistered_sec(self):
+        return 0.0
+
     def __init__(self, url, settings):
         pass
 

@@ -124,11 +124,14 @@ class Renderer:
 
     # ---------- 그리기 ----------
 
-    def render(self, frame_shape, pose_result, hands, stats, root, paused=False):
+    def render(self, frame_shape, pose_result, hands, stats, root, paused=False, waiting=False):
         h, w = frame_shape[:2]
         canvas = np.zeros((h, w, 3), np.uint8)   # 항상 검은 배경
 
-        if paused:
+        if waiting:
+            # 서버 대기 멈춤 (명세 01 §3.8b): 카메라가 꺼져 있어 영상 없이 글자만
+            cv2.putText(canvas, "WAITING FOR SERVER - CAMERA OFF", (20, 40), FONT, 1.0, (0, 200, 255), 2)
+        elif paused:
             # 추론 멈춤 (명세 01 §6.7): 간단·디버그 화면 모두 같은 글자. Hershey 글꼴은 한글을 못 그려 영문으로 표시
             cv2.putText(canvas, "INFERENCE PAUSED", (20, 40), FONT, 1.0, (0, 200, 255), 2)
         else:

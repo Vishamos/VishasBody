@@ -61,6 +61,7 @@ VALIDATORS = {
     "camera_fov_deg": lambda v: _is_number(v) and 10 <= v <= 170,
     "tracking_enabled": lambda v: isinstance(v, bool),
     "root_calibrate": lambda v: isinstance(v, bool),
+    "disconnect_pause_min": lambda v: _is_number(v) and 0 <= v <= 60,   # 0은 끔 (§3.8)
 }
 # 파일에 없을 때 답하는 값 (§6.3). None은 카메라 기본 해상도
 DEFAULTS = {
@@ -71,8 +72,10 @@ DEFAULTS = {
     "camera_width": None,
     "camera_height": None,
     "camera_fov_deg": DEFAULT_FOV_DEG,
+    "disconnect_pause_min": 1,
 }
 CONNECTION_KEYS = ("reconnect_sec", "register_timeout_sec")
+LIVE_KEYS = CONNECTION_KEYS + ("disconnect_pause_min",)   # 저장 실패해도 이번 실행에 적용하고, 카메라 재시작 안내를 내지 않는 키
 
 
 class ControllerConfig:
@@ -82,8 +85,8 @@ class ControllerConfig:
         self._values = {}
         for key, default in DEFAULTS.items():
             value = file_config.get(key, default)
-            if key in CONNECTION_KEYS and not VALIDATORS[key](value):
-                value = default     # 연결 시간 값은 없거나 잘못되면 기본값 (§3.6)
+            if key in LIVE_KEYS and not VALIDATORS[key](value):
+                value = default     # 연결 시간·서버 대기 값은 없거나 잘못되면 기본값 (§3.6, §3.8)
             self._values[key] = value
         self._tracking = threading.Event()   # 메인 루프와 송신 스레드가 함께 봄. 켜면 항상 true (§6.7)
         self._tracking.set()
@@ -105,6 +108,11 @@ class ControllerConfig:
     @property
     def register_timeout_sec(self):
         return self._values["register_timeout_sec"]
+
+    @property
+    def disconnect_pause_min(self):
+        # 메인 루프용 (§3.8). config.set으로 바뀌면 다음 확인부터 바로 적용
+        return self._values["disconnect_pause_min"]
 
     @property
     def root_calibrate(self):
@@ -175,11 +183,11 @@ class ControllerConfig:
             self._save(changes)
         except (OSError, ValueError) as e:
             log("error", f"[설정] 설정 저장 실패: {type(e).__name__}")
-            # 연결 시간 값만 이번 실행에 적용. 카메라 값은 저장되지 않았으니 답에도 원래 값
-            self._values.update({k: v for k, v in changes.items() if k in CONNECTION_KEYS})
+            # 연결 시간·서버 대기 값만 이번 실행에 적용. 카메라 값은 저장되지 않았으니 답에도 원래 값
+            self._values.update({k: v for k, v in changes.items() if k in LIVE_KEYS})
             return
         self._values.update(changes)
-        if any(k not in CONNECTION_KEYS for k in changes):
+        if any(k not in LIVE_KEYS for k in changes):
             log("warn", "[설정] 카메라 설정 저장됨. 트래커를 다시 켜면 적용")
 
     def _save(self, changes):
