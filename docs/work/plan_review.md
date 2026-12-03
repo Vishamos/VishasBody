@@ -12,4 +12,5 @@
 - Logi Tune 설정 유지 확인(Track-17 흡수): 저조도 보정 끔·노출 -6이 Logi Tune 종료 후·USB 재연결 후에도 남는지. 결과는 README에 적음
 - Send-4 확인: `config.local.json`에서 `server_url`을 뺀 뒤 `BodyTracker.bat` 실행 → KeyError 없이 트래킹만 도는지 (명세 01 §3)
 - (선택) Vishamos 인스펙터에서 `useFilter` 켬/끔으로 둔함 비교 (Vishamos-#4 반영됨)
+- Track-34 확인(명세 01 §5.11): 앉아서 시작해 `[루트] 기준 자세 저장 … 자리 x, z`가 평소 자리(약 +0.05, −1.0)와 비슷한지, 자리를 비우면 디버그 화면이 `IGNORED: FAR FROM SEAT`로 바뀌는지, 종료 요약에 `자리 밖으로 거른 프레임` 줄이 나오는지
 - Send-10 남은 확인(명세 01 §3.8): 컨트롤러에서 `disconnect_pause_min`을 바꾸면 `config.get`에 반영되고 `config.local.json`에 저장되는지
