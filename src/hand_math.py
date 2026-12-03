@@ -8,6 +8,7 @@ H_WRIST, H_INDEX_MCP, H_MIDDLE_MCP, H_PINKY_MCP = 0, 5, 9, 17
 PALM_POINTS = (0, 5, 9, 13, 17)  # 손바닥 중심 계산용: 손목 + 손가락 뿌리 4개
 MAX_WRIST_GAP = 0.5      # 손 손목-포즈 손목 화면 거리 한계 (어깨너비 배수, 명세 01 §1.7)
 MIN_WRIST_VISIBILITY = 0.3   # 포즈 손목 가시성이 이보다 낮으면 오검출로 봄
+SIDE_MISMATCH_LIMIT = 10     # 좌우 연속성이 포즈 판정과 이 프레임 수(손 결과 기준)를 넘게 다르면 포즈 판정으로 되돌림 (명세 01 §1.3)
 
 
 @dataclass
@@ -62,10 +63,56 @@ def assign_sides(hand_result, pose_pts):
     return [False, True]
 
 
-def analyze_hands(hand_result, pose_pts):
-    """핸드 트래킹 결과를 좌우가 정해진 HandState 목록으로 변환."""
+def assign_sides_continuous(hand_result, pose_pts, width, height, prev, mismatch):
+    """좌우 연속성 (명세 01 §1.3). (손별 is_left 목록, 새 불일치 카운트, (유지 1/0, 되돌림 1/0))를 돌려줌.
+
+    prev는 직전에 남은 손의 {is_left: 손목 (x, y)}(filter_hands가 돌려준 값), mismatch는 연속으로 포즈 판정과 달랐던 손 결과 수.
+    직전 손이 없거나 포즈가 없으면 포즈 판정(없으면 모델 라벨) 그대로, 카운트 0.
+    """
+    pose_sides = assign_sides(hand_result, pose_pts)
+    if not pose_sides or not prev or pose_pts is None:
+        return pose_sides, 0, (0, 0)
+    limit = math.hypot((pose_pts[11].x - pose_pts[12].x) * width,
+                       (pose_pts[11].y - pose_pts[12].y) * height) * MAX_WRIST_GAP
+    wrists = [hand_result.hand_landmarks[k][H_WRIST] for k in range(len(pose_sides))]
+
+    def gap(k, side):
+        # 직전 같은 쪽 손과의 픽셀 거리, 직전 손이 없거나 한계 밖이면 None
+        if side not in prev:
+            return None
+        d = math.hypot((wrists[k].x - prev[side][0]) * width, (wrists[k].y - prev[side][1]) * height)
+        return d if d <= limit else None
+
+    taken = {}      # 손 번호 -> 이어 받은 쪽
+    if len(wrists) == 2:
+        # 두 손이 양쪽 직전 손에 모두 걸리면 거리 합이 작은 짝
+        pairs = [(gap(0, a), gap(1, b), a, b) for a, b in ((True, False), (False, True))]
+        pairs = [(d0 + d1, a, b) for d0, d1, a, b in pairs if d0 is not None and d1 is not None]
+        if pairs:
+            _, a, b = min(pairs)
+            taken = {0: a, 1: b}
+    if not taken:
+        cands = sorted((d, k, s) for k in range(len(wrists)) for s in (True, False) if (d := gap(k, s)) is not None)
+        for _, k, s in cands:
+            if k not in taken and s not in taken.values():
+                taken[k] = s
+    sides = []
+    for k, ps in enumerate(pose_sides):
+        if k in taken:
+            sides.append(taken[k])
+        else:
+            sides.append(not ps if ps in taken.values() else ps)    # 이어 받은 쪽은 피함
+    if sides == pose_sides:
+        return sides, 0, (0, 0)
+    if mismatch + 1 > SIDE_MISMATCH_LIMIT:
+        return pose_sides, 0, (0, 1)
+    return sides, mismatch + 1, (1, 0)
+
+
+def analyze_hands(hand_result, pose_pts, sides=None):
+    """핸드 트래킹 결과를 좌우가 정해진 HandState 목록으로 변환. sides가 없으면 포즈로 좌우를 정함."""
     hands = []
-    for k, is_left in enumerate(assign_sides(hand_result, pose_pts)):
+    for k, is_left in enumerate(assign_sides(hand_result, pose_pts) if sides is None else sides):
         hw = hand_result.hand_world_landmarks[k]
 
         def v(i):
