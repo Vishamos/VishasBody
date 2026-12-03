@@ -29,14 +29,14 @@ def make_hand(is_left, x, y):
 
 def filt(*args):
     # (남은 손, 버린 총수)로 줄여 돌려줌
-    kept, d = filter_hands(*args)
-    return kept, sum(d)
+    kept, d, _ = filter_hands(*args)
+    return kept, sum(d[:3])
 
 
 class FilterHandsTest(unittest.TestCase):
     def test_no_pose_keeps(self):
         hands = [make_hand(True, 0.9, 0.9)]
-        self.assertEqual(filter_hands(hands, None, W, H), (hands, (0, 0, 0)))
+        self.assertEqual(filter_hands(hands, None, W, H)[:2], (hands, (0, 0, 0, 0)))
 
     def test_close_hand_kept(self):
         hands = [make_hand(True, 0.3, 0.5), make_hand(False, 0.7, 0.5)]
@@ -83,10 +83,10 @@ class FilterHandsTest(unittest.TestCase):
         far = make_hand(True, 0.5, 0.5)            # 왼손: 200px 떨어짐(15번 가시성 1.0)
         dim = make_hand(False, 0.7, 0.5)           # 오른손: 가까움, 16번 가시성 낮음
         pose = make_pose(rvis=0.1)
-        self.assertEqual(filter_hands([far], pose, W, H), ([], (1, 0, 0)))
-        self.assertEqual(filter_hands([dim], pose, W, H), ([], (0, 1, 0)))
-        self.assertEqual(filter_hands([make_hand(False, 0.9, 0.5)], pose, W, H), ([], (0, 0, 1)))
-        self.assertEqual(filter_hands([far, dim], pose, W, H), ([], (1, 1, 0)))
+        self.assertEqual(filter_hands([far], pose, W, H)[:2], ([], (1, 0, 0, 0)))
+        self.assertEqual(filter_hands([dim], pose, W, H)[:2], ([], (0, 1, 0, 0)))
+        self.assertEqual(filter_hands([make_hand(False, 0.9, 0.5)], pose, W, H)[:2], ([], (0, 0, 1, 0)))
+        self.assertEqual(filter_hands([far, dim], pose, W, H)[:2], ([], (1, 1, 0, 0)))
 
     def test_stats_summary_breakdown(self):
         from stats import TrackingStats
@@ -99,6 +99,74 @@ class FilterHandsTest(unittest.TestCase):
 
     def test_empty_hands(self):
         self.assertEqual(filt([], make_pose(), W, H), ([], 0))
+
+class ContinuityTest(unittest.TestCase):
+    # 연속성 예외 (Track-30): 어깨너비 200px, 한계 100px = x 0.1. 왼손 포즈 손목 (0.3, 0.5)
+    def first(self, x=0.3, y=0.5, pose=None):
+        # 직전 결과로 왼손 하나를 남긴다
+        _, _, prev = filter_hands([make_hand(True, x, y)], pose or make_pose(), W, H)
+        return prev
+
+    def test_far_hand_saved_when_prev_close(self):
+        prev = self.first(0.3, 0.5)
+        far = make_hand(True, 0.5, 0.5)            # 포즈 손목에서 200px(버림 대상), 직전과도 200px -> 버림
+        self.assertEqual(filter_hands([far], make_pose(), W, H, prev)[:2], ([], (1, 0, 0, 0)))
+        prev = self.first(0.45, 0.5, make_pose(lw=(0.45, 0.5)))    # 직전 손목 x 0.45
+        kept, d, new_prev = filter_hands([far], make_pose(), W, H, prev)  # 직전과 50px
+        self.assertEqual((kept, d), ([far], (0, 0, 0, 1)))
+        self.assertEqual(new_prev, {True: (0.5, 0.5)})
+
+    def test_prev_distance_boundary(self):
+        pose = make_pose(lw=(0.0, 0.5))            # 손목 0.0, 손은 멀리 (모두 포즈 손목에서 > 100px)
+        prev = {True: (0.5, 0.5)}
+        self.assertEqual(filter_hands([make_hand(True, 0.4001, 0.5)], pose, W, H, prev)[1], (0, 0, 0, 1))      # 99.9px
+        self.assertEqual(filter_hands([make_hand(True, 0.3999, 0.5)], pose, W, H, prev)[1], (1, 0, 0, 0))
+
+    def test_dim_has_no_exception(self):
+        pose = make_pose(lw=(0.0, 0.5), lvis=0.1)
+        prev = {True: (0.5, 0.5)}
+        self.assertEqual(filter_hands([make_hand(True, 0.5, 0.5)], pose, W, H, prev)[:2], ([], (0, 0, 1, 0)))
+        pose = make_pose(lvis=0.1)                 # 가까워도 가시성만이면 버림
+        self.assertEqual(filter_hands([make_hand(True, 0.3, 0.5)], pose, W, H, {True: (0.3, 0.5)})[1], (0, 1, 0, 0))
+
+    def test_no_prev_or_other_side_no_exception(self):
+        pose = make_pose(lw=(0.0, 0.5))
+        far = make_hand(True, 0.5, 0.5)
+        self.assertEqual(filter_hands([far], pose, W, H, None)[1], (1, 0, 0, 0))
+        self.assertEqual(filter_hands([far], pose, W, H, {})[1], (1, 0, 0, 0))
+        self.assertEqual(filter_hands([far], pose, W, H, {False: (0.5, 0.5)})[1], (1, 0, 0, 0))
+
+    def test_dropped_hand_not_prev(self):
+        # 버려진 손은 prev에 남지 않아 다음 프레임에 예외 근거가 되지 않는다
+        pose = make_pose(lw=(0.0, 0.5))
+        far = make_hand(True, 0.5, 0.5)
+        _, _, prev = filter_hands([far], pose, W, H, None)
+        self.assertEqual(prev, {})
+        self.assertEqual(filter_hands([far], pose, W, H, prev)[1], (1, 0, 0, 0))
+
+    def test_chain(self):
+        # 손이 포즈 손목에서 멀어진 채 프레임마다 80px씩 움직이면 계속 남는다
+        pose = make_pose(lw=(0.0, 0.5))
+        prev = {True: (0.3, 0.5)}
+        for x in (0.38, 0.46, 0.54):
+            kept, d, prev = filter_hands([make_hand(True, x, 0.5)], pose, W, H, prev)
+            self.assertEqual((len(kept), d), (1, (0, 0, 0, 1)))
+
+    def test_no_pose_frame_records_prev(self):
+        hand = make_hand(True, 0.5, 0.5)
+        _, d, prev = filter_hands([hand], None, W, H, None)
+        self.assertEqual((d, prev), ((0, 0, 0, 0), {True: (0.5, 0.5)}))
+        pose = make_pose(lw=(0.0, 0.5))
+        self.assertEqual(filter_hands([make_hand(True, 0.55, 0.5)], pose, W, H, prev)[1], (0, 0, 0, 1))
+
+    def test_stats_summary_saved(self):
+        from stats import TrackingStats
+        st = TrackingStats()
+        st.add_dropped(1, 2, 3, 4)
+        st.add_dropped(0, 0, 0, 1)
+        self.assertEqual(st.dropped_hands, 6)
+        st.frames = 1
+        self.assertIn("오검출로 버린 손 검출 6개 (거리 1, 가시성 2, 둘 다 3), 연속성으로 살린 손 5개", st.summary())
 
 
 if __name__ == "__main__":

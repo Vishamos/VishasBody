@@ -364,6 +364,7 @@ def run_tracker(args, ui, tray, boot):
     start = time.time()
     hand_job = None         # 실행 중인 손 추론 (C#의 Task)
     hand_pose_pts = None    # 손 추론에 넘긴 프레임의 포즈 (좌우 판정용)
+    prev_hands = {}         # 직전 손 결과에서 남은 손의 손목 위치 (연속성 예외, 명세 01 §1.7)
     hands = []              # 최신 완료 손 결과
 
     # Windows 기본 타이머 간격(약 15.6ms) 때문에 cv2.waitKey(1)이 최대 16ms를 기다려 60 FPS 예산을 잡아먹는다.
@@ -402,7 +403,7 @@ def run_tracker(args, ui, tray, boot):
                         if hand_job is not None:
                             hand_job.result()       # 돌던 손 추론이 끝난 뒤에야 재개 때 상태를 비울 수 있음
                             hand_job = None
-                        hands, hand_pose_pts = [], None
+                        hands, hand_pose_pts, prev_hands = [], None, {}
                         stats.pause()
                         if sender:
                             seq += 1
@@ -452,7 +453,8 @@ def run_tracker(args, ui, tray, boot):
 
                 pose_pts = pose_result.pose_landmarks[0] if pose_result.pose_landmarks else None
                 if hand_result is not None:
-                    hands, dropped = filter_hands(analyze_hands(hand_result, hand_pose_pts), hand_pose_pts, width, height)
+                    hands, dropped, prev_hands = filter_hands(analyze_hands(hand_result, hand_pose_pts), hand_pose_pts,
+                                                              width, height, prev_hands)
                     stats.add_dropped(*dropped)
                 if hand_started:
                     hand_pose_pts = pose_pts

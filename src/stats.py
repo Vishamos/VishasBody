@@ -36,6 +36,7 @@ class TrackingStats:
         self.dropped_far = 0                       # 그중 거리만 걸린 수 (Track-29 진단)
         self.dropped_dim = 0                       # 그중 가시성만 걸린 수
         self.dropped_both = 0                      # 그중 둘 다 걸린 수
+        self.saved_hands = 0                       # 거리에만 걸렸지만 연속성으로 살린 손 수 (Track-30)
         self.time_sum = {k: 0.0 for k in TIMING_KEYS}
         self.time_ema = {k: 0.0 for k in TIMING_KEYS}
         self.slow_frames = 0        # frame 시간이 SLOW_FRAME_MS를 넘은 바퀴 수
@@ -80,11 +81,12 @@ class TrackingStats:
             if ms > SLOW_FRAME_MS:
                 self.slow_frames += 1
 
-    def add_dropped(self, far, dim, both):
+    def add_dropped(self, far, dim, both, saved=0):
         self.dropped_far += far
         self.dropped_dim += dim
         self.dropped_both += both
         self.dropped_hands += far + dim + both
+        self.saved_hands += saved
 
     def set_camera(self, frames, read_sec_sum):
         # 종료 때 카메라 스레드 기록을 받음 (스레드가 멈춘 뒤라 잠금 불필요)
@@ -127,7 +129,8 @@ class TrackingStats:
             lines.append(f"손 검출  왼손 {self.hand_found[True] / self.frames * 100:.1f}%, "
                          f"오른손 {self.hand_found[False] / self.frames * 100:.1f}%")
             lines.append(f"오검출로 버린 손 검출 {self.dropped_hands}개 "
-                         f"(거리 {self.dropped_far}, 가시성 {self.dropped_dim}, 둘 다 {self.dropped_both})")
+                         f"(거리 {self.dropped_far}, 가시성 {self.dropped_dim}, 둘 다 {self.dropped_both}), "
+                         f"연속성으로 살린 손 {self.saved_hands}개")
             lines.append("평균 처리 시간  " + ", ".join(
                 f"{k} {self.time_sum[k] / self.frames:.1f}ms" for k in TIMING_KEYS))
             lines.append(f"느린 프레임 ({SLOW_FRAME_MS:.0f}ms 초과) {self.slow_frames}개 "

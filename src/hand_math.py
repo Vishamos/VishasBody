@@ -76,30 +76,43 @@ def analyze_hands(hand_result, pose_pts):
     return hands
 
 
-def filter_hands(hands, pose_pts, width, height):
-    """오검출 손을 버린다 (명세 01 §1.7). (남은 손 목록, (거리만, 가시성만, 둘 다) 버린 수)를 돌려줌.
+def filter_hands(hands, pose_pts, width, height, prev=None):
+    """오검출 손을 버린다 (명세 01 §1.7).
+    (남은 손 목록, (거리만, 가시성만, 둘 다, 연속성으로 살린 수), 새 prev)를 돌려줌.
 
     포즈가 없으면 버리지 않는다. 거리는 픽셀로 비교해 종횡비를 맞춘다.
     버린 수는 조건별로 겹치지 않게 센다(진단용, Track-29): 두 조건에 모두 걸리면 "둘 다"에만 센다.
+    연속성 예외(Track-30): 거리에만 걸린 손도, 직전 손 결과에서 같은 쪽 손이 남았고 그 손목과 이번 손목이
+    어깨너비 x MAX_WRIST_GAP 이내면 남긴다. prev는 직전에 남은 손의 {is_left: 손목 (x, y)}, 새 prev가 이번 결과.
     """
+    prev = prev or {}
     if pose_pts is None:
-        return hands, (0, 0, 0)
+        return hands, (0, 0, 0, 0), {h.is_left: _wrist_xy(h) for h in hands}
     shoulder = math.hypot((pose_pts[11].x - pose_pts[12].x) * width,
                           (pose_pts[11].y - pose_pts[12].y) * height)
+    limit = shoulder * MAX_WRIST_GAP
     kept = []
-    far_only = dim_only = both = 0
+    far_only = dim_only = both = saved = 0
     for hand in hands:
         wrist = pose_pts[15 if hand.is_left else 16]
-        gap = math.hypot((hand.landmarks[H_WRIST].x - wrist.x) * width,
-                         (hand.landmarks[H_WRIST].y - wrist.y) * height)
-        far = gap > shoulder * MAX_WRIST_GAP
+        hx, hy = _wrist_xy(hand)
+        far = math.hypot((hx - wrist.x) * width, (hy - wrist.y) * height) > limit
         dim = wrist.visibility < MIN_WRIST_VISIBILITY
         if far and dim:
             both += 1
         elif far:
-            far_only += 1
+            before = prev.get(hand.is_left)
+            if before is not None and math.hypot((hx - before[0]) * width, (hy - before[1]) * height) <= limit:
+                kept.append(hand)
+                saved += 1
+            else:
+                far_only += 1
         elif dim:
             dim_only += 1
         else:
             kept.append(hand)
-    return kept, (far_only, dim_only, both)
+    return kept, (far_only, dim_only, both, saved), {h.is_left: _wrist_xy(h) for h in kept}
+
+
+def _wrist_xy(hand):
+    return hand.landmarks[H_WRIST].x, hand.landmarks[H_WRIST].y
