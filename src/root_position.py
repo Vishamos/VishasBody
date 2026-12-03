@@ -83,6 +83,19 @@ def _median(values):
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
 
 
+def outside_seat(distance, radius):
+    """자리 거르기 판정 (§5.11): 거리가 반지름을 **넘으면** True. 반지름 0은 끔, 거리 None(기준 자리·루트 없음)은 거르지 않음."""
+    return distance is not None and radius > 0 and distance > radius
+
+
+def _root_from(t, pelvis_seen, shoulder, offset):
+    # 골반이 보이면 t 그대로 (§5.9), 앉은 자세면 어깨 중점 - 기준 오프셋 (§5.8). 오프셋이 없으면 t (§5.10b)
+    if pelvis_seen or offset is None:
+        return t
+    sx, sy, sz = shoulder
+    return (t[0] + sx - offset[0], t[1] + sy - offset[1], t[2] + sz - offset[2])
+
+
 class RootTracker:
     """루트 위치. 골반이 보이면 5.1의 t, 앉은 자세면 어깨 중점 - 기준 오프셋 (§5.8∼5.10).
 
@@ -94,6 +107,7 @@ class RootTracker:
     def __init__(self, log):
         self._log = log
         self.offset = None          # 기준 오프셋 (x, y, z), 한 번도 못 정했으면 None (§5.10b)
+        self.seat = None            # 기준 자리 (x, z), 한 번도 못 정했으면 None (§5.11a, §5.11b)
         self.calibrating = False
         self.start_calibration()
 
@@ -104,36 +118,45 @@ class RootTracker:
         self._last = None
         self._valid_sec = 0.0
         self._samples = ([], [], [])
+        self._seat_samples = []     # (t, 골반 둘 다 보임)을 샘플마다 남김. 새 오프셋은 끝나야 알아 그때 루트를 계산 (§5.11a)
         self._log("info", "[루트] 기준 자세 재는 중 (3초 바르게 앉기)")
 
     def update(self, pose_pts, pose_world, width, height, focal, now):
         """루트 (tx, ty, tz) 또는 None. now: 초(time.perf_counter)."""
         t = estimate_root(pose_pts, pose_world, width, height, focal)
+        pelvis_seen = t is not None and all(pose_pts[i].visibility >= VIS_THRESHOLD for i in PELVIS)
         if self.calibrating:
-            self._calibrate(t, pose_world, now)
+            self._calibrate(t, pelvis_seen, pose_world, now)
         if t is None:
             return None
-        if all(pose_pts[i].visibility >= VIS_THRESHOLD for i in PELVIS):   # §5.9
-            return t
-        if self.offset is None:     # §5.10b
-            return t
-        sx, sy, sz = _shoulder_mid(pose_world)
-        return (t[0] + sx - self.offset[0], t[1] + sy - self.offset[1], t[2] + sz - self.offset[2])
+        return _root_from(t, pelvis_seen, _shoulder_mid(pose_world), self.offset)
 
-    def _calibrate(self, t, pose_world, now):
+    def seat_distance(self, root):
+        """루트와 기준 자리의 바닥 평면 거리(m). 기준 자리가 없거나 루트가 없으면 None이라 거르지 않음 (§5.11, §5.11b)."""
+        if self.seat is None or root is None:
+            return None
+        return math.hypot(root[0] - self.seat[0], root[2] - self.seat[1])
+
+    def _calibrate(self, t, pelvis_seen, pose_world, now):
         if self._started is None:
             self._started = now
         dt = 0.0 if self._last is None else min(now - self._last, MAX_FRAME_DT)
         self._last = now
         if t is not None:       # 포즈가 잡힌 프레임만 셈 (§5.10a)
             self._valid_sec += dt
-            for lst, v in zip(self._samples, _shoulder_mid(pose_world)):
+            shoulder = _shoulder_mid(pose_world)
+            for lst, v in zip(self._samples, shoulder):
                 lst.append(v)
+            self._seat_samples.append((t, pelvis_seen, shoulder))
         if self._valid_sec >= CALIBRATE_SEC:
             self.offset = tuple(_median(lst) for lst in self._samples)
+            roots = [_root_from(s_t, seen, shoulder, self.offset) for s_t, seen, shoulder in self._seat_samples]
+            self.seat = (_median([r[0] for r in roots]), _median([r[2] for r in roots]))
             self.calibrating = False
+            # 자리는 화면 패널과 같은 Unity 부호(−x, −z)로 적어 패널 값과 바로 비교 (§5.11d)
             self._log("info", "[루트] 기준 자세 저장 (골반→어깨 x, y, z "
-                              f"{self.offset[0]:.3f}, {self.offset[1]:.3f}, {self.offset[2]:.3f} m)")
+                              f"{self.offset[0]:.3f}, {self.offset[1]:.3f}, {self.offset[2]:.3f} m, "
+                              f"자리 x, z {0.0 - self.seat[0]:.3f}, {0.0 - self.seat[1]:.3f} m)")
         elif now - self._started >= CALIBRATE_TIMEOUT_SEC:
             self.calibrating = False
             self._log("warn", "[루트] 기준 자세를 재지 못함(포즈 부족). 이전 값 유지")

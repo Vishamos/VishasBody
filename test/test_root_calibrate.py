@@ -131,7 +131,7 @@ class TestCalibrationTiming(RootTrackerBase):
         tr = self.calibrated(shoulder=(0.01234, -0.45678, -0.0999))
         level, msg = self.logs[-1]
         self.assertEqual(level, "info")
-        self.assertEqual(msg, "[루트] 기준 자세 저장 (골반→어깨 x, y, z 0.012, -0.457, -0.100 m)")
+        self.assertEqual(msg, "[루트] 기준 자세 저장 (골반→어깨 x, y, z 0.012, -0.457, -0.100 m, 자리 x, z -0.100, -1.500 m)")   # §5.11d
         self.assertVec(tr.offset, (0.01234, -0.45678, -0.0999))
 
     def test_offset_is_median(self):

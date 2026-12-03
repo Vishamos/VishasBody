@@ -49,6 +49,7 @@ class TrackingStats:
         self._prev_t = time.time()
         self._pause_t = 0.0
         self.paused_sec = 0.0       # 추론 멈춤으로 쉰 시간 합
+        self.seat_ignored = 0       # 자리 밖이라 빈 프레임으로 거른 수 (명세 01 §5.11d)
         self.server_waits = 0       # 서버 대기 멈춤 횟수 (명세 01 §3.8d)
         self.server_wait_sec = 0.0  # 서버 대기 멈춤 시간 합
         self._prev_wl = None
@@ -135,6 +136,7 @@ class TrackingStats:
                  f"서버 대기 멈춤 {self.server_waits}회, 합계 {self.server_wait_sec:.1f}s"]
         if self.frames:
             lines.append(f"포즈 검출 {self.detected / self.frames * 100:.1f}%")
+            lines.append(f"자리 밖으로 거른 프레임 {self.seat_ignored}개 ({self.seat_ignored / self.frames * 100:.1f}%)")
             lines.append(f"손 검출  왼손 {self.hand_found[True] / self.frames * 100:.1f}%, "
                          f"오른손 {self.hand_found[False] / self.frames * 100:.1f}%")
             lines.append(f"오검출로 버린 손 검출 {self.dropped_hands}개 "

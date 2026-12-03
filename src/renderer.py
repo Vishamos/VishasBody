@@ -124,7 +124,7 @@ class Renderer:
 
     # ---------- 그리기 ----------
 
-    def render(self, frame_shape, pose_result, hands, stats, root, paused=False, waiting=False):
+    def render(self, frame_shape, pose_result, hands, stats, root, paused=False, waiting=False, seat_far=None):
         h, w = frame_shape[:2]
         canvas = np.zeros((h, w, 3), np.uint8)   # 항상 검은 배경
 
@@ -135,7 +135,7 @@ class Renderer:
             # 추론 멈춤 (명세 01 §6.7): 간단·디버그 화면 모두 같은 글자. Hershey 글꼴은 한글을 못 그려 영문으로 표시
             cv2.putText(canvas, "INFERENCE PAUSED", (20, 40), FONT, 1.0, (0, 200, 255), 2)
         else:
-            self._draw_status(canvas, pose_result)
+            self._draw_status(canvas, pose_result, seat_far)
             if self.state["debug"]:
                 if pose_result.pose_landmarks:
                     self._draw_pose(canvas, pose_result.pose_landmarks[0], w, h)
@@ -157,8 +157,11 @@ class Renderer:
         sx = 1.0 - x if self.state["mirror"] else x
         return (int(sx * w), int(y * h))
 
-    def _draw_status(self, canvas, pose_result):
-        if pose_result.pose_world_landmarks:
+    def _draw_status(self, canvas, pose_result, seat_far=None):
+        if seat_far is not None:
+            # 자리 거르기 (명세 01 §5.11d): seat_far = 기준 자리와의 거리(m). Hershey 글꼴은 한글을 못 그려 영문
+            cv2.putText(canvas, f"IGNORED: FAR FROM SEAT {seat_far:.2f}m", (20, 40), FONT, 0.7, (0, 200, 255), 2)
+        elif pose_result.pose_world_landmarks:
             cv2.putText(canvas, "TRACKING OK", (20, 40), FONT, 0.7, (0, 255, 0), 2)
         else:
             cv2.putText(canvas, "NO POSE DETECTED", (20, 40), FONT, 1.0, (0, 0, 255), 2)

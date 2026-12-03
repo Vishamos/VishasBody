@@ -24,7 +24,7 @@ from body_packet import encode_frame
 from camera_reader import CameraReader
 from controller import ControllerConfig, log
 from hand_math import analyze_hands, assign_sides_continuous, filter_hands
-from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px
+from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px, outside_seat
 from smoothing import BodySmoother
 from stats import TrackingStats
 from synapse_sender import STATUS_NONE, STATUS_SERVER_WAIT, SynapseSender
@@ -569,8 +569,16 @@ def run_tracker(args, ui, tray, boot):
                 root = root_tracker.update(pose_pts, pose_world, width, height, focal, frame_time)
                 if not root_tracker.calibrating:
                     settings.finish_calibrate()
+                # 자리 거르기 (명세 01 §5.11): 스무딩 전 루트가 기준 자리에서 seat_radius_m 밖이면 포즈 없음 프레임으로 처리
+                seat_dist = root_tracker.seat_distance(root)
+                seat_far = None
+                if outside_seat(seat_dist, settings.seat_radius_m):
+                    seat_far = seat_dist
+                    stats.seat_ignored += 1
+                    pose_world = root = None
+                    hands, prev_hands, side_mismatch, hand_pose_pts = [], {}, 0, None   # 가짜 포즈 손목 기준 손 상태도 비움 (§5.11c)
                 # 루트 계산(위)은 스무딩 전 값으로 하고, 보내는 값만 거름. 송신이 꺼져 있어도 돌림(측정 스크립트가 같은 값을 봄, 약 0.1ms)
-                send_pose, send_root = body_smoother(frame_time, pose_world, root)
+                send_pose, send_root = body_smoother(frame_time, pose_world, root)   # 걸러지면 몸·루트 스무딩도 비움
 
                 if sender:
                     # seq는 패킷을 만들 때마다 올림: 송신 스레드가 버린 프레임은 받는 쪽에서 건너뜀으로 보임
@@ -583,7 +591,8 @@ def run_tracker(args, ui, tray, boot):
                 key = None
                 if shown:
                     t3 = time.perf_counter()
-                    renderer.render(frame.shape, pose_result, hands, stats, root)
+                    renderer.render(frame.shape, pose_result, hands, stats, root,
+                                    **({"seat_far": seat_far} if seat_far is not None else {}))   # 걸러진 프레임만 (§5.11d)
                     key = cv2.waitKey(1) & 0xFF
                     stats.add_time("draw", time.perf_counter() - t3)
                 stats.add_time("frame", time.perf_counter() - t_loop)
