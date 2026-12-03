@@ -27,53 +27,78 @@ def make_hand(is_left, x, y):
     return SimpleNamespace(is_left=is_left, landmarks=lm)
 
 
+def filt(*args):
+    # (남은 손, 버린 총수)로 줄여 돌려줌
+    kept, d = filter_hands(*args)
+    return kept, sum(d)
+
+
 class FilterHandsTest(unittest.TestCase):
     def test_no_pose_keeps(self):
         hands = [make_hand(True, 0.9, 0.9)]
-        self.assertEqual(filter_hands(hands, None, W, H), (hands, 0))
+        self.assertEqual(filter_hands(hands, None, W, H), (hands, (0, 0, 0)))
 
     def test_close_hand_kept(self):
         hands = [make_hand(True, 0.3, 0.5), make_hand(False, 0.7, 0.5)]
-        kept, n = filter_hands(hands, make_pose(), W, H)
+        kept, n = filt(hands, make_pose(), W, H)
         self.assertEqual((len(kept), n), (2, 0))
 
     def test_distance_boundary(self):
         # 어깨너비 200px, 한계 100px = x 0.1. 99.99px는 유지, 그보다 크면 버림
-        kept, n = filter_hands([make_hand(True, 0.3999, 0.5)], make_pose(), W, H)
+        kept, n = filt([make_hand(True, 0.3999, 0.5)], make_pose(), W, H)
         self.assertEqual(n, 0)
-        kept, n = filter_hands([make_hand(True, 0.4001, 0.5)], make_pose(), W, H)
+        kept, n = filt([make_hand(True, 0.4001, 0.5)], make_pose(), W, H)
         self.assertEqual((kept, n), ([], 1))
 
     def test_distance_uses_pixels_not_normalized(self):
         # y로 0.2 떨어짐 = 100px(유지), x로 0.2 떨어짐 = 200px(버림). 정규화 거리는 같음
-        _, n = filter_hands([make_hand(True, 0.3, 0.7)], make_pose(), W, H)
+        _, n = filt([make_hand(True, 0.3, 0.7)], make_pose(), W, H)
         self.assertEqual(n, 0)
-        _, n = filter_hands([make_hand(True, 0.5, 0.5)], make_pose(), W, H)
+        _, n = filt([make_hand(True, 0.5, 0.5)], make_pose(), W, H)
         self.assertEqual(n, 1)
 
     def test_visibility_boundary(self):
         hand = [make_hand(False, 0.7, 0.5)]
-        self.assertEqual(filter_hands(hand, make_pose(rvis=0.3), W, H)[1], 0)
-        self.assertEqual(filter_hands(hand, make_pose(rvis=0.29), W, H)[1], 1)
+        self.assertEqual(filt(hand, make_pose(rvis=0.3), W, H)[1], 0)
+        self.assertEqual(filt(hand, make_pose(rvis=0.29), W, H)[1], 1)
 
     def test_uses_paired_wrist(self):
         # 왼손은 15번 기준: 오른쪽 손목 가시성이 낮아도 왼손은 유지
-        kept, n = filter_hands([make_hand(True, 0.3, 0.5)], make_pose(rvis=0.0), W, H)
+        kept, n = filt([make_hand(True, 0.3, 0.5)], make_pose(rvis=0.0), W, H)
         self.assertEqual(n, 0)
 
     def test_only_bad_hand_dropped(self):
         hands = [make_hand(True, 0.3, 0.5), make_hand(False, 0.7, 0.5)]
-        kept, n = filter_hands(hands, make_pose(rvis=0.1), W, H)
+        kept, n = filt(hands, make_pose(rvis=0.1), W, H)
         self.assertEqual((kept, n), ([hands[0]], 1))
 
     def test_zero_shoulder_width(self):
         # 어깨너비 0이면 한계 0: 손목과 정확히 겹칠 때만 유지
         pose = make_pose(sh_l=(0.5, 0.3), sh_r=(0.5, 0.3))
-        self.assertEqual(filter_hands([make_hand(True, 0.3, 0.5)], pose, W, H)[1], 0)
-        self.assertEqual(filter_hands([make_hand(True, 0.301, 0.5)], pose, W, H)[1], 1)
+        self.assertEqual(filt([make_hand(True, 0.3, 0.5)], pose, W, H)[1], 0)
+        self.assertEqual(filt([make_hand(True, 0.301, 0.5)], pose, W, H)[1], 1)
+
+    def test_breakdown_by_condition(self):
+        # 거리만 / 가시성만 / 둘 다가 서로 겹치지 않게 센다 (Track-29)
+        far = make_hand(True, 0.5, 0.5)            # 왼손: 200px 떨어짐(15번 가시성 1.0)
+        dim = make_hand(False, 0.7, 0.5)           # 오른손: 가까움, 16번 가시성 낮음
+        pose = make_pose(rvis=0.1)
+        self.assertEqual(filter_hands([far], pose, W, H), ([], (1, 0, 0)))
+        self.assertEqual(filter_hands([dim], pose, W, H), ([], (0, 1, 0)))
+        self.assertEqual(filter_hands([make_hand(False, 0.9, 0.5)], pose, W, H), ([], (0, 0, 1)))
+        self.assertEqual(filter_hands([far, dim], pose, W, H), ([], (1, 1, 0)))
+
+    def test_stats_summary_breakdown(self):
+        from stats import TrackingStats
+        st = TrackingStats()
+        st.add_dropped(1, 2, 3)
+        st.add_dropped(1, 0, 0)
+        self.assertEqual(st.dropped_hands, 7)
+        st.frames = 1
+        self.assertIn("오검출로 버린 손 검출 7개 (거리 2, 가시성 2, 둘 다 3)", st.summary())
 
     def test_empty_hands(self):
-        self.assertEqual(filter_hands([], make_pose(), W, H), ([], 0))
+        self.assertEqual(filt([], make_pose(), W, H), ([], 0))
 
 
 if __name__ == "__main__":

@@ -453,7 +453,7 @@ def run_tracker(args, ui, tray, boot):
                 pose_pts = pose_result.pose_landmarks[0] if pose_result.pose_landmarks else None
                 if hand_result is not None:
                     hands, dropped = filter_hands(analyze_hands(hand_result, hand_pose_pts), hand_pose_pts, width, height)
-                    stats.dropped_hands += dropped
+                    stats.add_dropped(*dropped)
                 if hand_started:
                     hand_pose_pts = pose_pts
                 pose_world = pose_result.pose_world_landmarks[0] if pose_result.pose_world_landmarks else None

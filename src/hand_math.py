@@ -77,20 +77,29 @@ def analyze_hands(hand_result, pose_pts):
 
 
 def filter_hands(hands, pose_pts, width, height):
-    """오검출 손을 버린다 (명세 01 §1.7). (남은 손 목록, 버린 수)를 돌려줌.
+    """오검출 손을 버린다 (명세 01 §1.7). (남은 손 목록, (거리만, 가시성만, 둘 다) 버린 수)를 돌려줌.
 
     포즈가 없으면 버리지 않는다. 거리는 픽셀로 비교해 종횡비를 맞춘다.
+    버린 수는 조건별로 겹치지 않게 센다(진단용, Track-29): 두 조건에 모두 걸리면 "둘 다"에만 센다.
     """
     if pose_pts is None:
-        return hands, 0
+        return hands, (0, 0, 0)
     shoulder = math.hypot((pose_pts[11].x - pose_pts[12].x) * width,
                           (pose_pts[11].y - pose_pts[12].y) * height)
     kept = []
+    far_only = dim_only = both = 0
     for hand in hands:
         wrist = pose_pts[15 if hand.is_left else 16]
         gap = math.hypot((hand.landmarks[H_WRIST].x - wrist.x) * width,
                          (hand.landmarks[H_WRIST].y - wrist.y) * height)
-        if gap > shoulder * MAX_WRIST_GAP or wrist.visibility < MIN_WRIST_VISIBILITY:
-            continue
-        kept.append(hand)
-    return kept, len(hands) - len(kept)
+        far = gap > shoulder * MAX_WRIST_GAP
+        dim = wrist.visibility < MIN_WRIST_VISIBILITY
+        if far and dim:
+            both += 1
+        elif far:
+            far_only += 1
+        elif dim:
+            dim_only += 1
+        else:
+            kept.append(hand)
+    return kept, (far_only, dim_only, both)
