@@ -16,6 +16,8 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from smoothing import OneEuro
+
 POSE_DETECT_SIZE = 224
 POSE_LANDMARK_SIZE = 256
 HAND_DETECT_SIZE = 192
@@ -153,40 +155,6 @@ def weighted_nms(boxes, scores, kps):
                     (kps[group] * scores[group, None, None]).sum(0) / wsum))
         alive &= ~group
     return out
-
-
-class OneEuro:
-    """MediaPipe OneEuroFilter (배열 단위). value_scale은 값 크기에 맞춘 속도 정규화."""
-
-    def __init__(self, min_cutoff, beta, d_cutoff=1.0):
-        self.min_cutoff, self.beta, self.d_cutoff = min_cutoff, beta, d_cutoff
-        self.reset()
-
-    def reset(self):
-        self.t = None
-        self.raw = self.x = self.dx = None
-
-    @staticmethod
-    def _alpha(cutoff, freq):
-        # te = 1/freq, tau = 1/(2*pi*cutoff), alpha = 1/(1 + tau/te). cutoff는 숫자나 배열
-        return 1.0 / (1.0 + freq / (2 * np.pi * cutoff))
-
-    def __call__(self, t, value, value_scale=1.0):
-        if self.t is None:
-            self.t, self.raw, self.x, self.dx = t, value, value, np.zeros_like(value)
-            return value
-        dt = t - self.t
-        if dt <= 0:
-            return self.x
-        freq = 1.0 / dt
-        dvalue = (value - self.raw) * value_scale * freq
-        a_d = self._alpha(self.d_cutoff, freq)
-        self.dx = a_d * dvalue + (1 - a_d) * self.dx
-        cutoff = self.min_cutoff + self.beta * np.abs(self.dx)
-        a = self._alpha(cutoff, freq)
-        self.x = a * value + (1 - a) * self.x
-        self.t, self.raw = t, value
-        return self.x
 
 
 class LandmarkSmoother:

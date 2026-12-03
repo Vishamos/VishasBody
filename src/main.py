@@ -25,6 +25,7 @@ from camera_reader import CameraReader
 from controller import ControllerConfig, log
 from hand_math import analyze_hands, assign_sides_continuous, filter_hands
 from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px
+from smoothing import BodySmoother
 from stats import TrackingStats
 from synapse_sender import STATUS_NONE, SynapseSender
 from tray import STATUS_STARTING, TrayIcon, WindowControl
@@ -350,6 +351,7 @@ def run_tracker(args, ui, tray, boot):
     fov_deg = config.get("camera_fov_deg", DEFAULT_FOV_DEG)
     run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
     root_tracker = RootTracker(log)   # 시작 직후 기준 자세를 잼 (명세 01 §5.10)
+    body_smoother = BodySmoother()    # 송신하는 포즈 월드·루트 정지 떨림 줄이기 (명세 01 §1.5)
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
     if not server_url:
         log("info", "[송신] config.local.json이 없거나 server_url이 없어 보내지 않고 트래킹만 합니다 "
@@ -405,6 +407,7 @@ def run_tracker(args, ui, tray, boot):
                             hand_job.result()       # 돌던 손 추론이 끝난 뒤에야 재개 때 상태를 비울 수 있음
                             hand_job = None
                         hands, hand_pose_pts, prev_hands, side_mismatch = [], None, {}, 0
+                        body_smoother.reset()
                         stats.pause()
                         if sender:
                             seq += 1
@@ -468,11 +471,13 @@ def run_tracker(args, ui, tray, boot):
                 root = root_tracker.update(pose_pts, pose_world, width, height, focal, frame_time)
                 if not root_tracker.calibrating:
                     settings.finish_calibrate()
+                # 루트 계산(위)은 스무딩 전 값으로 하고, 보내는 값만 거름. 송신이 꺼져 있어도 돌림(측정 스크립트가 같은 값을 봄, 약 0.1ms)
+                send_pose, send_root = body_smoother(frame_time, pose_world, root)
 
                 if sender:
                     # seq는 패킷을 만들 때마다 올림: 송신 스레드가 버린 프레임은 받는 쪽에서 건너뜀으로 보임
                     seq += 1
-                    sender.send(encode_frame(seq, timestamp_ms, pose_world, hands, root))
+                    sender.send(encode_frame(seq, timestamp_ms, send_pose, hands, send_root))
 
                 stats.update(pose_result, hands)
 
