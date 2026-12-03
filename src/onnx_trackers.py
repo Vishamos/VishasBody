@@ -27,7 +27,9 @@ POSE_ROI_SCALE = 1.25
 HAND_PALM_ROI = dict(scale=2.6, shift_y=-0.5)    # 손바닥 검출 → 손 영역
 HAND_TRACK_ROI = dict(scale=2.0, shift_y=-0.1)   # 손 관절 → 다음 프레임 손 영역
 HAND_SAME_IOU = 0.5        # 새로 검출한 손바닥이 추적 중인 손과 이만큼 겹치면 같은 손으로 봄
-HAND_DUP_DIST = 0.25       # 두 손의 21점 평균 거리가 손바닥 길이(손목~가운데 뿌리)의 이 비율 미만이면 같은 손
+HAND_DUP_RATIO = 0.2       # 점별 거리가 (두 손 기준 거리 중 큰 값) × 이 비율 미만이면 일치 점 (MediaPipe 손 중복 제거)
+HAND_DUP_POINTS = 10       # 일치 점이 이 개수 이상이고
+HAND_DUP_IOU = 0.2         # 두 손 외접 박스 IoU가 이 값 초과면 같은 손
 HEATMAP_KERNEL = 7
 HEATMAP_MIN_CONF = 0.5
 POSE_AUX = (33, 34)        # 영역 계산용 보조점 (골반 중심, 몸 크기 기준점)
@@ -400,9 +402,20 @@ def rect_iou(a, b):
 
 
 def same_hand(a, b):
-    """두 손 관절(픽셀, (21, 2 이상))이 같은 손인지. 겹쳐 있는 서로 다른 손은 관절 위치가 달라 걸리지 않는다."""
-    palm = max(np.linalg.norm(a[9, :2] - a[0, :2]), np.linalg.norm(b[9, :2] - b[0, :2]), 1e-6)
-    return float(np.linalg.norm(a[:, :2] - b[:, :2], axis=1).mean()) < HAND_DUP_DIST * palm
+    """두 손 관절(픽셀, (21, 2 이상))이 같은 손인지 (MediaPipe hand_landmarks_deduplication_calculator와 같은 식).
+    기준 거리 = 손마다 max(|0-5|, |5-17|, |17-0|), 두 손 중 큰 값. 점별 거리가 기준 × 0.2 미만인 점이 10개 이상이고
+    외접 박스 IoU가 0.2 초과면 같은 손. 팔짱처럼 박스만 겹치고 점이 떨어진 다른 손은 걸리지 않는다."""
+    def base(p):
+        return max(np.linalg.norm(p[0, :2] - p[5, :2]), np.linalg.norm(p[5, :2] - p[17, :2]),
+                   np.linalg.norm(p[17, :2] - p[0, :2]))
+    thr = max(base(a), base(b)) * HAND_DUP_RATIO
+    if int((np.linalg.norm(a[:, :2] - b[:, :2], axis=1) < thr).sum()) < HAND_DUP_POINTS:
+        return False
+    lo = np.maximum(a[:, :2].min(0), b[:, :2].min(0))
+    hi = np.minimum(a[:, :2].max(0), b[:, :2].max(0))
+    inter = float(np.prod(np.maximum(hi - lo, 0.0)))
+    union = float(np.prod(np.ptp(a[:, :2], 0)) + np.prod(np.ptp(b[:, :2], 0))) - inter
+    return union > 0 and inter / union > HAND_DUP_IOU
 
 
 class _HandTrack:
@@ -462,13 +475,13 @@ class OnnxHandTracker:
             tr.rect = transform_rect(hand_rect_from_landmarks(pts[:, :2]), **HAND_TRACK_ROI)
             found.append((tr, float(presence[0, 0]), pts, wl, float(side[0, 0])))
 
-        # 두 추적이 같은 손으로 모이면(손이 겹칠 때) 존재 점수가 높은 쪽만 남김.
+        # 두 추적이 같은 손으로 모이면(손이 겹칠 때) 앞선 추적(입력 순서)을 남기고 뒤를 버림 (MediaPipe와 같은 규칙).
         # 남은 추적이 최대 개수보다 적어지므로 다음 프레임에 손바닥 검출이 다시 돌아 다른 손을 찾는다.
         keep = []
-        for item in sorted(found, key=lambda f: -f[1]):
+        for item in found:
             if all(not same_hand(item[2], k[2]) for k in keep):
                 keep.append(item)
-        found = [f for f in found if any(f is k for k in keep)]   # 원래 추적 순서 유지
+        found = keep
 
         self.tracks = [f[0] for f in found]
         landmarks = [[Landmark(float(p[0] / w), float(p[1] / h), float(p[2] / w)) for p in f[2]] for f in found]

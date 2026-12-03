@@ -102,6 +102,32 @@ class SameHandTest(unittest.TestCase):
         self.assertFalse(same_hand(upright_hand(100), upright_hand(120, flip=True)))
         self.assertFalse(same_hand(upright_hand(100), upright_hand(300)))
 
+    def test_boxes_overlap_but_points_apart(self):
+        # 팔짱처럼 외접 박스 IoU는 0.33으로 겹치지만 점이 하나도 일치하지 않는 서로 다른 손
+        self.assertFalse(same_hand(upright_hand(100), upright_hand(130)))
+
+    def test_matched_point_count_boundary(self):
+        # 기준 거리 45 × 0.2 = 9px. 21점 중 n점만 일치, 나머지는 30px 어긋남 (박스 IoU는 충분히 큼)
+        a = upright_hand(100)
+        for n, expected in ((10, True), (9, False)):
+            b = a.copy()
+            b[n:, 0] += 30.0
+            self.assertEqual(same_hand(a, b), expected, n)
+        b = a + 9.0                                            # 거리 12.7px > 9px: 점별 거리는 미만이어야 일치
+        self.assertFalse(same_hand(a, b))
+        self.assertTrue(same_hand(a, a + 6.0))                 # 거리 8.5px < 9px
+
+    def test_box_iou_boundary(self):
+        # 점 5, 17로 기준 거리 14.1(허용 2.83px). 점 20만 b에서 멀리 보내 b 박스 폭을 늘린다 (20점 일치)
+        a = np.zeros((21, 2))
+        a[5] = (10, 0)
+        a[17] = (0, 10)
+        a[20] = (10, 10)
+        for width, expected in ((45.0, True), (50.0, False), (55.0, False)):   # IoU 0.22 / 0.2(경계, 초과 아님) / 0.18
+            b = a.copy()
+            b[20] = (width, 10)
+            self.assertEqual(same_hand(a, b), expected, width)
+
 
 class NmsTest(unittest.TestCase):
     def test_weighted_merge_and_separate(self):
