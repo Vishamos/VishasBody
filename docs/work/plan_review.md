@@ -3,6 +3,7 @@
 형식은 `visha-common:design-work` 2절. 사용자만 할 수 있는 일만 둔다. 결정은 명세 `확정(대화)`, 보류는 명세 `보류` 행에 있다.
 
 ## 사용자 할 일
+- Track-38 CPU 라벨 측정(약 30초, 옷 상관없음): BodyTracker를 끄고 `.venv/Scripts/python -B .temp/track37_record.py --backend mediapipe --cloth cpu` 실행, 1번 자세(왼손 책상 아래, 오른손 가슴 앞)만 하고 2번 준비 화면에서 `q`. 요약 1번 자세의 "모델 라벨" 틀림이 약 100%면 ONNX와 같은 버그, 약 0%면 ONNX만 고침
 - 컨트롤러가 생기면: `[카메라]`·`[루트]` 로그 수신, `config.get`·`config.set`, 바꾼 뒤 `config.local.json`에 `server_url`이 남는지. `tracking_enabled` false/true로 `INFERENCE PAUSED` 표시, 받는 쪽 아바타가 굳지 않는지, 재개 뒤 검출 복구 (명세 01 §6). `root_calibrate`(VishasController-#7 구현 뒤): true → `[루트] 기준 자세 재는 중`, 3초 뒤 저장 로그와 버튼 false 복귀, 재는 중 재요청 시 처음부터, 멈춤 중 요청은 재개 뒤부터, 자리 비우면 10초 뒤 warn과 false 복귀 (§6.8)
 - Track-3 확인: 트래커 창이 시작할 때 맨 앞에 오고, 다른 창을 누르면 그 뒤로 가는지 (명세 01 §2.4)
 - 이전 실행 PC(방송 PC)의 `.temp/live_bench_hand.py` 삭제: 카메라 영상 미리보기 창을 띄우는 측정 스크립트(안전 규칙 1 위반), git 제외라 그 PC에만 있음
