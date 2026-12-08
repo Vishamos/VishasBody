@@ -80,9 +80,9 @@ class SideContinuityTest(unittest.TestCase):
 
     def test_no_pose_uses_label_and_resets(self):
         prev = {True: (0.4, 0.5)}
-        s, mm, counts = sides(make_result((0.4, 0.5), labels=["Right"]), None, prev, mismatch=5)
-        self.assertEqual((s, mm, counts), ([True], 0, (0, 0)))     # 모델 라벨 "Right" -> 왼손
-        self.assertEqual(sides(make_result((0.4, 0.5), labels=["Left"]), None, prev, 5), ([False], 0, (0, 0)))
+        s, mm, counts = sides(make_result((0.4, 0.5), labels=["Left"]), None, prev, mismatch=5)
+        self.assertEqual((s, mm, counts), ([True], 0, (0, 0)))     # 모델 라벨 "Left" -> 왼손
+        self.assertEqual(sides(make_result((0.4, 0.5), labels=["Right"]), None, prev, 5), ([False], 0, (0, 0)))
 
     def test_no_hands(self):
         self.assertEqual(sides(make_result(), make_pose(), {True: (0.3, 0.5)}, 3), ([], 0, (0, 0)))

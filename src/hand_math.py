@@ -48,8 +48,8 @@ def assign_sides(hand_result, pose_pts):
         return []
     if pose_pts is None:
         # 포즈가 없으면 handedness 라벨 사용
-        # (라벨은 좌우 반전된 셀카 영상 기준이라, 반전 안 한 입력에서는 반대로 읽음)
-        return [hand_result.handedness[k][0].category_name == "Right" for k in range(len(hands))]
+        # (반전 안 한 입력에서 라벨이 사람 기준 좌우와 같음. ONNX·MediaPipe 실측, 명세 01 §1.3)
+        return [hand_result.handedness[k][0].category_name == "Left" for k in range(len(hands))]
 
     def d(k, pose_i):
         return math.hypot(hands[k][H_WRIST].x - pose_pts[pose_i].x,
