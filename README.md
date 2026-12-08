@@ -37,6 +37,7 @@
 - 이전 실행 PC(방송 PC): CPU 8스레드, GPU GTX 1060 6GB, 웹캠 RPC-20F (1024×576 16:9, 30 FPS). 2026-11-24까지의 측정값은 이 PC 기준
 - PC별 경로·Python은 각 PC의 `CLAUDE.local.md`(git 제외)에 적습니다.
 - C922는 Logi Tune에서 **LOW LIGHT COMPENSATION을 끕니다.** 켜 두면 어두울 때 노출을 늘리려고 30 FPS로 떨어집니다.
+- **소매가 손등을 덮지 않게 합니다.** 덮은 채 턱을 괴면 손이 검출되지 않고 포즈도 팔을 내린 것으로 봅니다(2026-12-08: 덮었을 때 손 검출 0%, 내린 뒤 100%. 명세 01 §1.11).
 - 저장소: GitHub `Vishamos/VishasBody` (`main` 브랜치, 공개, MIT)
 
 ## 4. 실행 방법
