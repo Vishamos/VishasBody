@@ -9,7 +9,14 @@ from hand_math import H_WRIST, H_MIDDLE_MCP, PALM_POINTS
 from stats import JOINT_NAMES, PANEL_JOINTS, WRISTS, TIMING_KEYS
 
 DRAW_POSE = list(range(0, 17)) + [23, 24]   # 머리 ~ 손목 + 골반 (손가락은 핸드 트래킹으로 대체)
-VIS_THRESHOLD = 0.5              # 이 값보다 가시성이 낮으면 빨간 글씨
+# 몸통·팔 연결선: 양 어깨, 어깨-팔꿈치-손목, 어깨-골반, 양 골반
+POSE_CONNECTIONS = [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24)]
+# 머리 타원 (어깨 너비 대비): 가로 반지름 0.2, 세로 반지름 0.3, 정면일 때 귀 사이 거리 0.38, 고개 돌림 최소 가로 비율 0.4
+HEAD_RX_RATIO = 0.2
+HEAD_RY_RATIO = 0.3
+HEAD_EAR_RATIO = 0.38
+HEAD_MIN_SQUEEZE = 0.4
+VIS_THRESHOLD = 0.5             # 이 값보다 가시성이 낮으면 빨간 글씨
 POINT_RADIUS = 5                 # 모든 점의 크기 (픽셀)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 HAND_CONNECTIONS = [(c.start, c.end) for c in vision.HandLandmarksConnections.HAND_CONNECTIONS]
@@ -166,10 +173,36 @@ class Renderer:
         else:
             cv2.putText(canvas, "NO POSE DETECTED", (20, 40), FONT, 1.0, (0, 0, 255), 2)
 
+    def _draw_head(self, canvas, pts, screen):
+        # 머리 타원 (명세 01 §2.18): 중심 = 두 귀 중간(귀가 안 보이면 보이는 머리 점의 평균),
+        # 크기 = 어깨 너비 비율, 기울기 = 귀 선 각도, 가로 반지름 = 귀 사이 거리 비율(최소 있음)
+        shoulder = math.dist(screen[11], screen[12])
+        if shoulder < 1:
+            return
+        ears = pts[7].visibility >= VIS_THRESHOLD and pts[8].visibility >= VIS_THRESHOLD
+        if ears:
+            cx = (screen[7][0] + screen[8][0]) / 2
+            cy = (screen[7][1] + screen[8][1]) / 2
+            angle = math.degrees(math.atan2(screen[8][1] - screen[7][1], screen[8][0] - screen[7][0]))
+            squeeze = min(1.0, max(HEAD_MIN_SQUEEZE, math.dist(screen[7], screen[8]) / (shoulder * HEAD_EAR_RATIO)))
+        else:
+            seen = [screen[i] for i in range(11) if pts[i].visibility >= VIS_THRESHOLD]
+            if not seen:
+                return                       # 머리 점이 하나도 안 보이면 타원을 그리지 않음
+            cx = sum(p[0] for p in seen) / len(seen)
+            cy = sum(p[1] for p in seen) / len(seen)
+            angle, squeeze = 0.0, 1.0
+        axes = (max(1, int(shoulder * HEAD_RX_RATIO * squeeze)), max(1, int(shoulder * HEAD_RY_RATIO)))
+        cv2.ellipse(canvas, (int(cx), int(cy)), axes, angle, 0, 360, HEAD_COLOR, 2)
+
     def _draw_pose(self, canvas, pts, w, h):
+        screen = {i: self._to_screen(pts[i].x, pts[i].y, w, h) for i in DRAW_POSE}
+        for a, b in POSE_CONNECTIONS:
+            cv2.line(canvas, screen[a], screen[b], (90, 90, 90), 1)
+        self._draw_head(canvas, pts, screen)
         for i in DRAW_POSE:
-            cv2.circle(canvas, self._to_screen(pts[i].x, pts[i].y, w, h),
-                       POINT_RADIUS, POSE_COLORS[i], -1)
+            if i not in HEAD_T:
+                cv2.circle(canvas, screen[i], POINT_RADIUS, POSE_COLORS[i], -1)
 
         # 몸통 옆 가상 점: 같은 쪽 어깨와 골반의 중간
         for sh, hip in ((11, 23), (12, 24)):
