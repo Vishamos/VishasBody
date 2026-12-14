@@ -10,7 +10,7 @@ BODY_MIN_CUTOFF = 0.1      # 명세 01 §1.5 (Track-2 시뮬레이션, 2026-12-0
 BODY_BETA = 25.0
 ROOT_Z_BETA = 5.0          # 명세 01 §1.15: 루트 떨림은 거의 z에서 나와 z만 더 세게 거른다 (x·y는 BODY_BETA)
 # 명세 01 §1.16: 손목 visibility가 낮을수록 그 팔의 손목·손끝 점만 더 세게 거른다
-WRIST_LOW_BETA = 5.0       # visibility ≤ WRIST_VIS_LOW일 때 beta. WRIST_VIS_HIGH 이상은 BODY_BETA, 사이는 선형
+WRIST_LOW_BETA = 10.0      # visibility ≤ WRIST_VIS_LOW일 때 beta(5는 팔 들어 올릴 때 늦어 10으로). WRIST_VIS_HIGH 이상은 BODY_BETA, 사이는 선형
 WRIST_VIS_LOW = 0.5
 WRIST_VIS_HIGH = 0.8
 WRIST_POINTS = ((15, (15, 17, 19, 21)), (16, (16, 18, 20, 22)))   # (visibility를 보는 손목, 같은 beta를 쓸 점)

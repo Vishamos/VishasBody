@@ -91,7 +91,10 @@ class RootZBetaTest(unittest.TestCase):
 
 
 class WristVisibilityBetaTest(unittest.TestCase):
-    """명세 01 §1.16: 손목 visibility ≤0.5는 손목·손끝 beta 5, ≥0.8은 25, 사이는 선형. 다른 점은 25."""
+    """명세 01 §1.16: 손목 visibility ≤0.5는 손목·손끝 beta 10, ≥0.8은 25, 사이는 선형. 다른 점은 25."""
+
+    def test_low_beta_setting(self):
+        self.assertEqual(WRIST_LOW_BETA, 10.0)
 
     def test_ramp(self):
         self.assertEqual(wrist_beta(0.2), WRIST_LOW_BETA)
