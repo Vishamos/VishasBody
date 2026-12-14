@@ -3,12 +3,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from smoothing import WorldPoint
+
 # 핸드 랜드마크 번호 (21점)
 H_WRIST, H_INDEX_MCP, H_MIDDLE_MCP, H_PINKY_MCP = 0, 5, 9, 17
 PALM_POINTS = (0, 5, 9, 13, 17)  # 손바닥 중심 계산용: 손목 + 손가락 뿌리 4개
 MAX_WRIST_GAP = 0.5      # 손 손목-포즈 손목 화면 거리 한계 (어깨너비 배수, 명세 01 §1.7)
 MIN_WRIST_VISIBILITY = 0.3   # 포즈 손목 가시성이 이보다 낮으면 오검출로 봄
 SIDE_MISMATCH_LIMIT = 10     # 좌우 연속성이 포즈 판정과 이 프레임 수(손 결과 기준)를 넘게 다르면 포즈 판정으로 되돌림 (명세 01 §1.3)
+SHIFT_FADE_SEC = 0.3         # 손을 놓친 뒤 옮긴 양을 0까지 줄이는 시간 (명세 01 §1.18)
+ARM_POINTS = {True: (15, 17, 19, 21), False: (16, 18, 20, 22)}   # 왼/오른 포즈 손목(맨 앞)과 같은 팔 손끝
 
 
 @dataclass
@@ -163,3 +167,51 @@ def filter_hands(hands, pose_pts, width, height, prev=None):
 
 def _wrist_xy(hand):
     return hand.landmarks[H_WRIST].x, hand.landmarks[H_WRIST].y
+
+
+def label_sides(hand_result):
+    """손 모델 라벨로 좌우를 정함 (명세 01 §1.18, "Left" = 왼손). 손 2개가 같은 라벨이면 None (1.3 판정을 씀)."""
+    sides = [h[0].category_name == "Left" for h in hand_result.handedness]
+    return None if len(sides) == 2 and sides[0] == sides[1] else sides
+
+
+class WristShift:
+    """손 모델 손목(0번) 화면 위치로 포즈 월드 손목·같은 팔 손끝의 x, y를 옮긴다 (명세 01 §1.18).
+
+    프레임마다 shift(t, pose_pts, pose_world, hands, width, height)로 부르고, 1.5 스무딩 전 원본 포즈 월드에 건다.
+    손이 있는 쪽(hand.is_left)은 그 손목에 맞게 옮기고, 손을 놓친 쪽은 마지막으로 옮긴 양을
+    SHIFT_FADE_SEC에 걸쳐 선형으로 0까지 줄인다. 손목 z와 팔꿈치는 그대로.
+    """
+
+    def __init__(self):
+        self._last = {}     # is_left -> (dx, dy 미터, 마지막으로 손이 있던 시각)
+
+    def __call__(self, t, pose_pts, pose_world, hands, width, height):
+        """t: 프레임 시각(초). pose_pts: 포즈 화면 33점(0∼1), pose_world: 포즈 월드 33점, hands: HandState 목록.
+
+        옮긴 WorldPoint 목록을 돌려준다(입력은 바꾸지 않음). 포즈가 없거나 옮길 것이 없으면 pose_world 그대로.
+        """
+        if not pose_world or pose_pts is None:
+            return pose_world
+        screen = math.hypot((pose_pts[11].x - pose_pts[12].x) * width, (pose_pts[11].y - pose_pts[12].y) * height)
+        if screen > 0:
+            scale = math.hypot(pose_world[11].x - pose_world[12].x, pose_world[11].y - pose_world[12].y) / screen
+            for hand in hands:
+                wrist = pose_pts[ARM_POINTS[hand.is_left][0]]
+                hx, hy = _wrist_xy(hand)
+                self._last[hand.is_left] = ((hx - wrist.x) * width * scale, (hy - wrist.y) * height * scale, t)
+        shifts = {}
+        for side, (dx, dy, seen) in list(self._last.items()):
+            k = 1.0 - (t - seen) / SHIFT_FADE_SEC
+            if k <= 0:
+                del self._last[side]
+            else:
+                shifts[side] = (dx * min(k, 1.0), dy * min(k, 1.0))
+        if not shifts:
+            return pose_world
+        out = [WorldPoint(p.x, p.y, p.z, p.visibility) for p in pose_world]
+        for side, (dx, dy) in shifts.items():
+            for i in ARM_POINTS[side]:
+                p = out[i]
+                out[i] = WorldPoint(p.x + dx, p.y + dy, p.z, p.visibility)
+        return out

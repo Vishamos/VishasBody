@@ -23,7 +23,7 @@ import cv2
 from body_packet import encode_frame
 from camera_reader import CameraReader
 from controller import ControllerConfig, log
-from hand_math import analyze_hands, assign_sides_continuous, filter_hands
+from hand_math import WristShift, analyze_hands, assign_sides_continuous, filter_hands, label_sides
 from root_position import DEFAULT_FOV_DEG, RootTracker, focal_px, outside_seat
 from smoothing import BodySmoother
 from stats import TrackingStats
@@ -429,6 +429,7 @@ def run_tracker(args, ui, tray, boot):
     run_info.append(f"[설정] 화각 {fov_deg}°, 송신 {'켬' if server_url else '끔'}")
     root_tracker = RootTracker(log)   # 시작 직후 기준 자세를 잼 (명세 01 §5.10)
     body_smoother = BodySmoother()    # 송신하는 포즈 월드·루트 정지 떨림 줄이기 (명세 01 §1.5)
+    wrist_shift = WristShift()        # 포즈 손목을 손 모델 손목 위치로 옮기기 (명세 01 §1.18)
     focal = None            # 첫 프레임 해상도로 한 번 계산 (명세 01 §5.3)
     if not server_url:
         log("info", "[송신] config.local.json이 없거나 server_url이 없어 보내지 않고 트래킹만 합니다 "
@@ -555,9 +556,14 @@ def run_tracker(args, ui, tray, boot):
 
                 pose_pts = pose_result.pose_landmarks[0] if pose_result.pose_landmarks else None
                 if hand_result is not None:
-                    sides, side_mismatch, side_counts = assign_sides_continuous(
-                        hand_result, hand_pose_pts, width, height, prev_hands, side_mismatch)
-                    stats.add_side(*side_counts)
+                    # 좌우는 손 모델 라벨 (명세 01 §1.18). 손 2개가 같은 라벨일 때만 1.3 판정(포즈 거리·연속성)
+                    sides = label_sides(hand_result)
+                    if sides is None:
+                        sides, side_mismatch, side_counts = assign_sides_continuous(
+                            hand_result, hand_pose_pts, width, height, prev_hands, side_mismatch)
+                        stats.add_side(*side_counts)
+                    else:
+                        side_mismatch = 0
                     hands, dropped, prev_hands = filter_hands(analyze_hands(hand_result, hand_pose_pts, sides), hand_pose_pts,
                                                               width, height, prev_hands)
                     stats.add_dropped(*dropped)
@@ -577,6 +583,8 @@ def run_tracker(args, ui, tray, boot):
                     stats.seat_ignored += 1
                     pose_world = root = None
                     hands, prev_hands, side_mismatch, hand_pose_pts = [], {}, 0, None   # 가짜 포즈 손목 기준 손 상태도 비움 (§5.11c)
+                # 손목 옮기기는 루트 계산 뒤, 스무딩 전 원본 포즈 월드에 (명세 01 §1.18)
+                pose_world = wrist_shift(frame_time, pose_pts, pose_world, hands, width, height)
                 # 루트 계산(위)은 스무딩 전 값으로 하고, 보내는 값만 거름. 송신이 꺼져 있어도 돌림(측정 스크립트가 같은 값을 봄, 약 0.1ms)
                 send_pose, send_root = body_smoother(frame_time, pose_world, root)   # 걸러지면 몸·루트 스무딩도 비움
 
