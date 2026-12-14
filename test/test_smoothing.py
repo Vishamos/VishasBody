@@ -6,7 +6,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from smoothing import BODY_BETA, BODY_MIN_CUTOFF, ROOT_Z_BETA, BodySmoother, OneEuro, WorldPoint  # noqa: E402
+from smoothing import (BODY_BETA, BODY_MIN_CUTOFF, ROOT_Z_BETA, WRIST_LOW_BETA, BodySmoother, OneEuro,  # noqa: E402
+                       WorldPoint, pose_beta, wrist_beta)
 
 FPS = 60.0
 
@@ -87,6 +88,42 @@ class RootZBetaTest(unittest.TestCase):
             e = ref(k / FPS, np.array(root))
             self.assertAlmostEqual(r[0], e[0], places=12)
             self.assertAlmostEqual(r[1], e[1], places=12)
+
+
+class WristVisibilityBetaTest(unittest.TestCase):
+    """명세 01 §1.16: 손목 visibility ≤0.5는 손목·손끝 beta 5, ≥0.8은 25, 사이는 선형. 다른 점은 25."""
+
+    def test_ramp(self):
+        self.assertEqual(wrist_beta(0.2), WRIST_LOW_BETA)
+        self.assertEqual(wrist_beta(0.5), WRIST_LOW_BETA)
+        self.assertAlmostEqual(wrist_beta(0.65), (WRIST_LOW_BETA + BODY_BETA) / 2)
+        self.assertEqual(wrist_beta(0.8), BODY_BETA)
+        self.assertEqual(wrist_beta(1.0), BODY_BETA)
+        self.assertEqual(wrist_beta(float("nan")), BODY_BETA)
+        self.assertEqual(wrist_beta(None), BODY_BETA)
+
+    def test_points_per_side(self):
+        p = pose()
+        p[15] = p[15]._replace(visibility=0.3)    # 왼 손목만 안 보임
+        b = pose_beta(p)[:, 0]
+        for i in (15, 17, 19, 21):
+            self.assertEqual(b[i], WRIST_LOW_BETA)
+        for i in (16, 18, 20, 22, 13, 14, 11, 0):
+            self.assertEqual(b[i], BODY_BETA)
+
+    def test_low_visibility_wrist_jitters_less(self):
+        """같은 떨림 입력에서 안 보이는 손목은 덜 흔들리고, 팔꿈치는 그대로."""
+        res = {}
+        for vis in (0.3, 0.9):
+            s = BodySmoother()
+            out = []
+            for k in range(120):
+                p = pose(0.003 * (-1) ** k, vis)
+                sp, _ = s(k / FPS, p, None)
+                out.append((sp[15].x, sp[13].x))
+            res[vis] = np.abs(np.diff(np.array(out[60:]), axis=0)).mean(axis=0)   # 프레임 사이 변화(느린 수렴은 빼고 빠른 떨림만)
+        self.assertLess(res[0.3][0], res[0.9][0] * 0.7)
+        self.assertAlmostEqual(res[0.3][1], res[0.9][1], places=12)
 
 
 if __name__ == "__main__":
