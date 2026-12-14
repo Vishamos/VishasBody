@@ -306,7 +306,7 @@ class BodySmootherQaTest(unittest.TestCase):
     def test_d_cutoff_is_one(self):
         s = BodySmoother()
         self.assertEqual((s.pose.min_cutoff, s.pose.beta, s.pose.d_cutoff), (0.1, 25.0, 1.0))
-        self.assertEqual((s.root.min_cutoff, s.root.beta, s.root.d_cutoff), (0.1, 25.0, 1.0))
+        self.assertEqual((s.root.min_cutoff, list(s.root.beta), s.root.d_cutoff), (0.1, [25.0, 25.0, 5.0], 1.0))   # 명세 §1.15: z만 beta 5
 
     def test_empty_pose_list_resets(self):
         s = BodySmoother()

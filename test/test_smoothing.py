@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from smoothing import BODY_BETA, BODY_MIN_CUTOFF, BodySmoother, WorldPoint  # noqa: E402
+from smoothing import BODY_BETA, BODY_MIN_CUTOFF, ROOT_Z_BETA, BodySmoother, OneEuro, WorldPoint  # noqa: E402
 
 FPS = 60.0
 
@@ -62,6 +62,31 @@ class BodySmootherTest(unittest.TestCase):
         s.reset()
         _, r = s(1 / FPS, None, (0.5, 0.0, 1.0))
         self.assertEqual(r, (0.5, 0.0, 1.0))
+
+
+class RootZBetaTest(unittest.TestCase):
+    """명세 01 §1.15: 루트 z만 beta 5, x·y는 beta 25 그대로."""
+
+    def test_z_beta_setting(self):
+        self.assertEqual(ROOT_Z_BETA, 5.0)
+
+    def test_z_lags_more_than_x_on_same_motion(self):
+        s = BodySmoother()
+        speed = 0.2
+        for k in range(180):
+            v = speed * k / FPS
+            _, r = s(k / FPS, None, (v, 0.0, v))
+        self.assertGreater(v - r[2], (v - r[0]) * 2)
+
+    def test_xy_same_as_beta_25(self):
+        s = BodySmoother()
+        ref = OneEuro(BODY_MIN_CUTOFF, BODY_BETA)
+        for k in range(180):
+            root = (0.2 * k / FPS, -0.1 * k / FPS, 1.0 + 0.003 * (-1) ** k)
+            _, r = s(k / FPS, None, root)
+            e = ref(k / FPS, np.array(root))
+            self.assertAlmostEqual(r[0], e[0], places=12)
+            self.assertAlmostEqual(r[1], e[1], places=12)
 
 
 if __name__ == "__main__":

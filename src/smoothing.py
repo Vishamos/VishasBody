@@ -8,6 +8,7 @@ import numpy as np
 
 BODY_MIN_CUTOFF = 0.1      # 명세 01 §1.5 (Track-2 시뮬레이션, 2026-12-03)
 BODY_BETA = 25.0
+ROOT_Z_BETA = 5.0          # 명세 01 §1.15: 루트 떨림은 거의 z에서 나와 z만 더 세게 거른다 (x·y는 BODY_BETA)
 
 # 패킷 인코딩(body_packet._pose_values)이 쓰는 속성만 가진 월드 점
 WorldPoint = namedtuple("WorldPoint", "x y z visibility")
@@ -55,7 +56,7 @@ class BodySmoother:
 
     def __init__(self, min_cutoff=BODY_MIN_CUTOFF, beta=BODY_BETA):
         self.pose = OneEuro(min_cutoff, beta)
-        self.root = OneEuro(min_cutoff, beta)
+        self.root = OneEuro(min_cutoff, np.array([beta, beta, ROOT_Z_BETA]))   # beta가 배열이면 축마다 따로 적용(브로드캐스트)
 
     def reset(self):
         self.pose.reset()
